@@ -6,7 +6,9 @@ use futures_util::StreamExt;
 use regex::Regex;
 use serde_json::{Value, json};
 use std::{
+    collections::HashMap,
     path::PathBuf,
+    sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
 use tokio::io::AsyncReadExt;
@@ -36,11 +38,14 @@ pub fn sanitize_error(message: &str) -> String {
     value
 }
 pub fn build_payload(messages: Vec<Value>, model: &str, thinking: bool) -> Value {
-    let mut payload = json!({"model":model,"temperature":0.3,"stream":true,"stream_options":{"include_usage":true}});
+    let mut payload = json!({
+        "model": model,
+        "temperature": 0.3,
+        "stream": true,
+        "stream_options": {"include_usage": true},
+        "thinking": {"type": if thinking { "enabled" } else { "disabled" }},
+    });
     payload["messages"] = Value::Array(messages);
-    if thinking {
-        payload["thinking"] = json!({"type":"enabled"});
-    }
     payload
 }
 
@@ -205,6 +210,35 @@ impl ImageUpload {
     }
 }
 
+fn shared_client() -> Result<reqwest::Client> {
+    let build = || {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(15))
+            .pool_idle_timeout(Duration::from_secs(90))
+            .build()
+            .map_err(Into::into)
+    };
+    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        return build();
+    };
+    let id = handle.id();
+    static CLIENTS: OnceLock<Mutex<HashMap<tokio::runtime::Id, reqwest::Client>>> = OnceLock::new();
+    let cache = CLIENTS.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock()
+        && let Some(client) = guard.get(&id)
+    {
+        return Ok(client.clone());
+    }
+    let client = build()?;
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() >= 16 {
+            guard.clear();
+        }
+        guard.insert(id, client.clone());
+    }
+    Ok(client)
+}
+
 pub(crate) async fn stream_with_image(
     config: &Config,
     mut payload: Value,
@@ -213,19 +247,18 @@ pub(crate) async fn stream_with_image(
     tx: &Sender<Event>,
 ) -> Result<String> {
     let started = Instant::now();
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .timeout(timeout)
-        .build()?;
+    let client = shared_client()?;
     tracing::debug!(
         elapsed_ms = started.elapsed().as_millis(),
         "request: HTTP client ready"
     );
     let mut attempt = 0;
     let mut usage_fallback = false;
+    let mut thinking_fallback = false;
     loop {
         let request = client
             .post(config.api_url.trim())
+            .timeout(timeout)
             .bearer_auth(config.api_key.trim());
         let request = if let Some(image) = image {
             let (length, body) = image.body(&payload).await?;
@@ -254,10 +287,28 @@ pub(crate) async fn stream_with_image(
             }
         };
         let status = response.status();
-        if status.as_u16() == 400 && !usage_fallback && payload.get("stream_options").is_some() {
-            payload.as_object_mut().unwrap().remove("stream_options");
-            usage_fallback = true;
-            continue;
+        if status.as_u16() == 400 {
+            let thinking_is_disabled = payload
+                .get("thinking")
+                .and_then(|v| v.get("type"))
+                .and_then(Value::as_str)
+                == Some("disabled");
+            let can_drop_usage = !usage_fallback && payload.get("stream_options").is_some();
+            let can_drop_thinking = !thinking_fallback && thinking_is_disabled;
+            if can_drop_usage || can_drop_thinking {
+                let err_body = response.text().await.unwrap_or_default().to_lowercase();
+                if can_drop_thinking && err_body.contains("thinking") {
+                    payload.as_object_mut().unwrap().remove("thinking");
+                    thinking_fallback = true;
+                } else if can_drop_usage {
+                    payload.as_object_mut().unwrap().remove("stream_options");
+                    usage_fallback = true;
+                } else {
+                    payload.as_object_mut().unwrap().remove("thinking");
+                    thinking_fallback = true;
+                }
+                continue;
+            }
         }
         if !status.is_success() {
             if status.is_server_error() && attempt < 2 {
@@ -359,10 +410,14 @@ mod tests {
     }
     #[test]
     fn request_matches_existing_contract() {
-        let p = build_payload(vec![json!({"role":"user","content":"hi"})], "model", true);
-        assert_eq!(p["thinking"]["type"], "enabled");
-        assert_eq!(p["stream_options"]["include_usage"], true);
-        assert_eq!(p["model"], "model");
+        let enabled = build_payload(vec![json!({"role":"user","content":"hi"})], "model", true);
+        assert_eq!(enabled["thinking"]["type"], "enabled");
+        assert_eq!(enabled["stream_options"]["include_usage"], true);
+        assert_eq!(enabled["model"], "model");
+
+        let disabled = build_payload(vec![json!({"role":"user","content":"hi"})], "model", false);
+        assert_eq!(disabled["thinking"]["type"], "disabled");
+        assert_eq!(disabled["stream_options"]["include_usage"], true);
     }
     #[tokio::test]
     async fn http_stream_and_stream_options_fallback() {

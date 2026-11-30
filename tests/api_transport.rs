@@ -351,3 +351,42 @@ async fn initial_response_timeout_retries_only_once() {
     assert!(error.to_string().contains("超时"));
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn disabled_thinking_falls_back_when_provider_rejects_thinking_param() {
+    let (l, c) = listener().await;
+    let server = tokio::spawn(async move {
+        for attempt in 0..2 {
+            let (mut s, _) = l.accept().await.unwrap();
+            let body = request(&mut s).await;
+            assert_eq!(body.get("stream_options").is_some(), true);
+            if attempt == 0 {
+                assert_eq!(body["thinking"]["type"], "disabled");
+                respond(
+                    &mut s,
+                    "400 Bad Request",
+                    "application/json",
+                    r#"{"error":{"message":"Unknown parameter: 'thinking'"}}"#,
+                )
+                .await;
+            } else {
+                assert!(body.get("thinking").is_none());
+                respond(
+                    &mut s,
+                    "200 OK",
+                    "application/json",
+                    r#"{"choices":[{"message":{"content":"ok"}}]}"#,
+                )
+                .await;
+            }
+        }
+    });
+    let (tx, _rx) = async_channel::unbounded();
+    assert_eq!(
+        api::stream(&c, payload(), Duration::from_secs(2), &tx)
+            .await
+            .unwrap(),
+        "ok"
+    );
+    server.await.unwrap();
+}
