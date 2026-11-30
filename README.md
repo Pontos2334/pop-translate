@@ -89,6 +89,7 @@ pop-translate 'pop-translate://explain?q=hello%20world'
 | `POP_TRANSLATE_VISION_MODEL` | 视觉模型 |
 | `POP_TRANSLATE_CONFIG_DIR` | 替换默认配置/缓存目录 |
 | `POP_TRANSLATE_LOG_LEVEL` | 日志过滤级别，默认 `warn` |
+| `POP_TRANSLATE_RENDERER` | Wayland 默认使用低内存软件渲染，设为 `wgpu` 可使用 GPU 渲染。X11 使用 GPU 渲染。 |
 
 也可使用 `--config-dir /path/to/directory` 隔离配置和缓存。排查问题和自动化验证应使用本地模拟接口及假密钥，避免调用真实付费服务。
 

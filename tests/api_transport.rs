@@ -63,6 +63,61 @@ fn payload() -> Value {
 }
 
 #[tokio::test]
+async fn screenshot_upload_replays_the_full_image_on_usage_fallback() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use pop_translate::{cli::Tab, desktop::Screenshot};
+
+    let (listener, config) = listener().await;
+    let fixture = tempfile::tempdir().unwrap();
+    let path = fixture.path().join("capture.png");
+    let original: Vec<_> = (0..100_001).map(|n| (n % 251) as u8).collect();
+    std::fs::write(&path, &original).unwrap();
+    let screenshot = Screenshot::existing(path).unwrap();
+    let server = tokio::spawn(async move {
+        for attempt in 0..2 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let payload = request(&mut socket).await;
+            assert_eq!(payload.get("stream_options").is_some(), attempt == 0);
+            let url = payload["messages"][1]["content"][1]["image_url"]["url"]
+                .as_str()
+                .unwrap()
+                .strip_prefix("data:image/png;base64,")
+                .unwrap();
+            assert_eq!(STANDARD.decode(url).unwrap(), original);
+            if attempt == 0 {
+                respond(&mut socket, "400 Bad Request", "application/json", "{}").await;
+            } else {
+                respond(
+                    &mut socket,
+                    "200 OK",
+                    "application/json",
+                    r#"{"choices":[{"message":{"content":"ok"}}]}"#,
+                )
+                .await;
+            }
+        }
+    });
+
+    let (tx, rx) = async_channel::unbounded();
+    let run = Service { history: None }.execute(
+        config,
+        Request {
+            tab: Tab::Vision,
+            first_vision: true,
+            image: Some(screenshot),
+            ..Request::default()
+        },
+        tx,
+    );
+    tokio::time::timeout(Duration::from_secs(5), run)
+        .await
+        .unwrap();
+    assert_eq!(rx.recv().await.unwrap(), Event::Delta("ok".into()));
+    assert_eq!(rx.recv().await.unwrap(), Event::Done);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn authentication_failures_are_not_retried() {
     for status in ["401 Unauthorized", "403 Forbidden"] {
         let (l, c) = listener().await;

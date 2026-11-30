@@ -7,14 +7,11 @@ use crate::{
 };
 use anyhow::Result;
 use async_channel::{Receiver, Sender};
-use base64::{Engine, engine::general_purpose::STANDARD};
+use base64::engine::general_purpose::STANDARD;
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{
-    path::PathBuf,
-    sync::{Arc, LazyLock},
-};
+use std::sync::{Arc, LazyLock};
 
 static CODE_REGEXES: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     CODE_PATTERNS
@@ -107,7 +104,7 @@ pub struct Request {
     pub vision_result: String,
     pub history: Vec<Message>,
     pub input: String,
-    pub image: Option<PathBuf>,
+    pub image: Option<crate::desktop::Screenshot>,
     pub first_vision: bool,
     pub model: String,
     pub thinking: bool,
@@ -136,8 +133,19 @@ impl Default for Request {
     }
 }
 pub fn encode_image(path: &std::path::Path) -> Result<String> {
-    let bytes = std::fs::read(path)?;
-    anyhow::ensure!(!bytes.is_empty(), "截图文件为空，请重新截图");
+    let mut file = std::fs::File::open(path)?;
+    let mut data_url = image_url_prefix(path).into_bytes();
+    let length = usize::try_from(file.metadata()?.len())?;
+    if let Some(encoded_len) = base64::encoded_len(length, true) {
+        data_url.try_reserve_exact(encoded_len)?;
+    }
+    let mut encoder = base64::write::EncoderWriter::new(data_url, &STANDARD);
+    let read = std::io::copy(&mut file, &mut encoder)?;
+    anyhow::ensure!(read > 0, "截图文件为空，请重新截图");
+    Ok(String::from_utf8(encoder.finish()?)?)
+}
+
+fn image_url_prefix(path: &std::path::Path) -> String {
     let mime = match path
         .extension()
         .and_then(|x| x.to_str())
@@ -150,10 +158,23 @@ pub fn encode_image(path: &std::path::Path) -> Result<String> {
         "webp" => "image/webp",
         _ => "image/png",
     };
-    Ok(format!("data:{mime};base64,{}", STANDARD.encode(bytes)))
+    format!("data:{mime};base64,")
+}
+
+fn image_content(text: &str, image: String) -> Value {
+    let mut part = json!({"type":"image_url","image_url":{}});
+    part["image_url"]["url"] = Value::String(image);
+    Value::Array(vec![json!({"type":"text","text":text}), part])
 }
 impl Request {
     pub fn messages(&self) -> Result<Vec<Value>> {
+        self.messages_with_image(encode_image)
+    }
+
+    fn messages_with_image(
+        &self,
+        image_url: impl FnOnce(&std::path::Path) -> Result<String>,
+    ) -> Result<Vec<Value>> {
         let pair = |system: String, user: Value| {
             vec![
                 json!({"role":"system","content":system}),
@@ -171,10 +192,12 @@ impl Request {
         }
         let vision = self.tab == Tab::Vision;
         if vision && self.first_vision {
-            let image = encode_image(
-                self.image
+            let image = image_url(
+                &self
+                    .image
                     .as_ref()
-                    .ok_or_else(|| anyhow::anyhow!("未找到截图文件，请重新截图"))?,
+                    .ok_or_else(|| anyhow::anyhow!("未找到截图文件，请重新截图"))?
+                    .path,
             )?;
             return Ok(pair(
                 if self.detailed {
@@ -183,7 +206,7 @@ impl Request {
                     VISION_PROMPT
                 }
                 .into(),
-                json!([{"type":"text","text":"请分析这张截图。"},{"type":"image_url","image_url":{"url":image}}]),
+                image_content("请分析这张截图。", image),
             ));
         }
         let mut messages = vec![
@@ -191,8 +214,12 @@ impl Request {
         ];
         if self.include_context {
             if vision {
-                if let Some(path) = &self.image {
-                    messages.push(json!({"role":"user","content":[{"type":"text","text":"以下是用户截取的屏幕截图，后续对话都围绕它进行："},{"type":"image_url","image_url":{"url":encode_image(path)?}}]}));
+                if let Some(shot) = &self.image {
+                    let image = image_url(&shot.path)?;
+                    let mut message = json!({"role":"user"});
+                    message["content"] =
+                        image_content("以下是用户截取的屏幕截图，后续对话都围绕它进行：", image);
+                    messages.push(message);
                     messages.push(json!({"role":"assistant","content":"好的，我已看到这张截图，请问有什么问题？"}));
                 }
             } else {
@@ -294,10 +321,17 @@ impl Service {
                 _ => {}
             }
         }
-        let payload = api::build_payload(request.messages()?, &request.model, request.thinking);
-        let result = api::stream(
+        let mut attachment = None;
+        let messages = request.messages_with_image(|path| {
+            attachment = Some((path.to_owned(), image_url_prefix(path)));
+            Ok(String::new())
+        })?;
+        let payload = api::build_payload(messages, &request.model, request.thinking);
+        let upload = attachment.map(|(path, prefix)| api::ImageUpload { path, prefix });
+        let result = api::stream_with_image(
             config,
             payload,
+            upload.as_ref(),
             config.request_timeout(
                 request.thinking,
                 request.detailed,
@@ -367,7 +401,7 @@ mod tests {
         std::fs::write(&p, b"test-png").unwrap();
         let mut r = Request {
             tab: Tab::Vision,
-            image: Some(p),
+            image: Some(crate::desktop::Screenshot::existing(p).unwrap()),
             input: "more".into(),
             ..Request::default()
         };

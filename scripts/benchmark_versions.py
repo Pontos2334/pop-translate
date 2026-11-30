@@ -11,12 +11,12 @@ Results are written outside the repository unless --output is specified.
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import http.server
 import json
 import math
 import os
-from pathlib import Path
 import platform
 import random
 import signal
@@ -27,6 +27,7 @@ import sys
 import tempfile
 import threading
 import time
+from pathlib import Path
 
 import psutil
 
@@ -95,7 +96,13 @@ def action(name, window_id, *args):
 
 def memory(proc):
     """Sample app plus any currently living descendants; PSS avoids double count."""
-    values = dict(rss_mib=0.0, pss_mib=0.0, uss_mib=0.0, threads=0, processes=0)
+    values = {
+        "rss_mib": 0.0,
+        "pss_mib": 0.0,
+        "uss_mib": 0.0,
+        "threads": 0,
+        "processes": 0,
+    }
     for child in [proc, *proc.children(recursive=True)]:
         try:
             mem = child.memory_full_info()
@@ -196,8 +203,14 @@ def main():
     parser.add_argument(
         "--scenarios",
         nargs="+",
-        choices=("chat_idle", "cached_translate", "markdown_stream"),
+        choices=("chat_idle", "cached_translate", "markdown_stream", "vision_stream"),
         default=("chat_idle", "cached_translate", "markdown_stream"),
+    )
+    parser.add_argument(
+        "--vision-fixture", type=Path, help="PNG to feed to Rust --vision"
+    )
+    parser.add_argument(
+        "--max-rss-mb", type=float, help="strict Rust process peak in decimal MB"
     )
     parser.add_argument("--rounds", type=int, default=15)
     parser.add_argument("--stream-rounds", type=int, default=5)
@@ -211,6 +224,16 @@ def main():
         parser.error("build the release binary first: cargo build --release --locked")
     if args.baseline_binary is not None and not args.baseline_binary.is_file():
         parser.error("baseline binary does not exist")
+    if "vision_stream" in args.scenarios and (
+        args.baseline_binary is None
+        or not args.vision_fixture
+        or not args.vision_fixture.is_file()
+    ):
+        parser.error(
+            "vision_stream requires --baseline-binary and an existing --vision-fixture"
+        )
+    if args.max_rss_mb is not None and args.max_rss_mb <= 0:
+        parser.error("--max-rss-mb must be positive")
     baseline_version = "baseline" if args.baseline_binary is not None else "python"
     if (
         min(args.rounds, args.stream_rounds) < 1
@@ -229,6 +252,18 @@ def main():
     config_dir = home / ".config/pop-translate"
     config_dir.mkdir(parents=True, exist_ok=True)
     home.chmod(0o700)
+    fixture_hash = None
+    if "vision_stream" in args.scenarios:
+        fixture_hash = hashlib.sha256(args.vision_fixture.read_bytes()).digest()
+        fake_bin = root / "capture-fixture-bin"
+        fake_bin.mkdir(exist_ok=True)
+        for name, command in {
+            "slurp": "echo '0,0 1x1'",
+            "grim": 'exec cp -- "$BENCHMARK_VISION_FIXTURE" "$3"',
+        }.items():
+            program = fake_bin / name
+            program.write_text(f"#!/bin/sh\n{command}\n")
+            program.chmod(0o700)
     lock = threading.Lock()
     requests = []
 
@@ -245,6 +280,20 @@ def main():
                 "release": threading.Event(),
                 "messages": len(body.get("messages", [])),
             }
+            for message in body.get("messages", []):
+                content = message.get("content")
+                if isinstance(content, list):
+                    for part in content:
+                        if part.get("type") == "image_url":
+                            url = part["image_url"]["url"]
+                            prefix = "data:image/png;base64,"
+                            if url.startswith(prefix):
+                                data = base64.b64decode(
+                                    url[len(prefix) :], validate=True
+                                )
+                                item["image_verified"] = (
+                                    hashlib.sha256(data).digest() == fixture_hash
+                                )
             with lock:
                 requests.append(item)
             self.send_response(200)
@@ -325,21 +374,37 @@ def main():
             "chat_idle": "chat",
             "cached_translate": "translate",
             "markdown_stream": "explain",
+            "vision_stream": "vision",
         }[scenario]
+        streaming = scenario in ("markdown_stream", "vision_stream")
         if version == "rust":
             cmd = [str(args.binary.resolve())]
         elif args.baseline_binary is not None:
             cmd = [str(args.baseline_binary.resolve())]
         else:
             cmd = [args.python, "-m", "pop_translate"]
-        cmd += ["--text", SOURCE, "--tab", tab]
+        launch_env = env
+        if scenario == "vision_stream":
+            cmd += ["--vision"]
+            launch_env = dict(
+                env,
+                PATH=f"{fake_bin}{os.pathsep}{env['PATH']}",
+                BENCHMARK_VISION_FIXTURE=str(args.vision_fixture.resolve()),
+            )
+        else:
+            cmd += ["--text", SOURCE, "--tab", tab]
         prefix = f"{'warmup-' if warmup else ''}{scenario}-{number:02d}-{version}"
         with (root / f"{prefix}.log").open("w") as log:
             with lock:
                 request_index = len(requests)
             started = time.perf_counter()
             active = subprocess.Popen(
-                cmd, cwd=REPO, env=env, stdout=log, stderr=log, start_new_session=True
+                cmd,
+                cwd=REPO,
+                env=launch_env,
+                stdout=log,
+                stderr=log,
+                start_new_session=True,
             )
             proc = psutil.Process(active.pid)
             try:
@@ -362,7 +427,7 @@ def main():
                     # event. Restore again after that initial frame settles.
                     wait_until(mapped_at + 0.1)
                     action("focus-window", original_focus["id"])
-                if scenario == "markdown_stream":
+                if streaming:
                     deadline = time.perf_counter() + 15
                     while time.perf_counter() < deadline:
                         with lock:
@@ -385,7 +450,9 @@ def main():
                     if request["done"] is None:
                         raise TimeoutError("stream did not complete")
                     # Include the client's final parse/render tail in the active phase.
-                    wait_until(request["done"] + 0.5)
+                    while time.perf_counter() < request["done"] + 0.5:
+                        peaks.append(memory(proc))
+                        time.sleep(0.05)
                     elapsed = time.perf_counter() - tick_start
                     result.update(
                         stream_cpu_ms=(cpu(proc) - cpu_start) * 1000,
@@ -433,7 +500,7 @@ def main():
                 with lock:
                     current = requests[request_index:]
                 result["http_requests"] = len(current)
-                expected = 1 if scenario == "markdown_stream" else 0
+                expected = int(streaming)
                 if len(current) != expected:
                     raise RuntimeError(
                         f"unexpected network/cache behavior: {len(current)} requests, expected {expected}"
@@ -449,6 +516,12 @@ def main():
                             "client did not consume and cache the complete stream"
                         )
                     result["verified_complete_response"] = True
+                if scenario == "vision_stream":
+                    if not current[0].get("image_verified"):
+                        raise RuntimeError(
+                            "vision request did not contain the original PNG"
+                        )
+                    result["verified_original_image"] = True
                 current_windows = json.loads(
                     subprocess.check_output(["niri", "msg", "-j", "windows"])
                 )
@@ -517,6 +590,7 @@ def main():
         "markdown_utf8_bytes": len(MARKDOWN.encode()),
         "chunks": math.ceil(len(MARKDOWN) / args.chunk_chars),
         "cache_hit_asserted_no_http": True,
+        "vision_fixture_sha256": fixture_hash.hex() if fixture_hash else None,
         "seed": 20261130,
         "cpu_percent": "100% = one logical core",
         "startup": "Popen call to niri WindowOpenedOrChanged event; warm OS/shader cache; not presentation feedback",
@@ -536,7 +610,11 @@ def main():
             for version in (baseline_version, "rust"):
                 run(version, scenario, 0, warmup=True)
                 print(f"warmup {scenario} {version}: OK", flush=True)
-            count = args.stream_rounds if scenario == "markdown_stream" else args.rounds
+            count = (
+                args.stream_rounds
+                if scenario in ("markdown_stream", "vision_stream")
+                else args.rounds
+            )
             rng = random.Random(20261130)
             for number in range(1, count + 1):
                 order = [baseline_version, "rust"]
@@ -554,6 +632,9 @@ def main():
                                 "map_ms": round(result["map_ms"], 1),
                                 "rss_mib": round(result["memory"]["rss_mib"], 1),
                                 "pss_mib": round(result["memory"]["pss_mib"], 1),
+                                "peak_rss_mb": round(
+                                    result["lifetime_peak_rss_mib"] * 2**20 / 10**6, 1
+                                ),
                                 "idle_cpu_pct": round(result["idle_cpu_pct"], 2),
                                 "stream_cpu_ms": result.get("stream_cpu_ms"),
                             }
@@ -564,6 +645,16 @@ def main():
             f"Completed {len(results)} measured launches: {root / 'results.json'}",
             flush=True,
         )
+        if args.max_rss_mb is not None:
+            peak_bytes = max(
+                r["lifetime_peak_rss_mib"] * 2**20
+                for r in results
+                if r["version"] == "rust"
+            )
+            if peak_bytes >= args.max_rss_mb * 10**6:
+                raise SystemExit(
+                    f"Rust peak {peak_bytes / 10**6:.2f} MB exceeds the strict {args.max_rss_mb:g} MB budget"
+                )
     finally:
         windows.close()
         server.shutdown()
@@ -579,6 +670,7 @@ def main():
                 ],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                check=False,
             )
 
 

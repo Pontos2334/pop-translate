@@ -13,4 +13,6 @@ pub mod state;
 extern crate gpui_kit as gpui;
 pub mod integrations;
 #[cfg(feature = "gui")]
+mod screenshot_preview;
+#[cfg(feature = "gui")]
 pub mod ui;

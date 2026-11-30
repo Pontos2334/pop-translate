@@ -1,10 +1,15 @@
 use crate::config::Config;
 use anyhow::{Result, anyhow};
 use async_channel::Sender;
+use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::StreamExt;
 use regex::Regex;
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+use tokio::io::AsyncReadExt;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -31,7 +36,8 @@ pub fn sanitize_error(message: &str) -> String {
     value
 }
 pub fn build_payload(messages: Vec<Value>, model: &str, thinking: bool) -> Value {
-    let mut payload = json!({"model":model,"messages":messages,"temperature":0.3,"stream":true,"stream_options":{"include_usage":true}});
+    let mut payload = json!({"model":model,"temperature":0.3,"stream":true,"stream_options":{"include_usage":true}});
+    payload["messages"] = Value::Array(messages);
     if thinking {
         payload["thinking"] = json!({"type":"enabled"});
     }
@@ -145,7 +151,64 @@ fn http_message(status: u16) -> String {
 
 pub async fn stream(
     config: &Config,
+    payload: Value,
+    timeout: Duration,
+    tx: &Sender<Event>,
+) -> Result<String> {
+    stream_with_image(config, payload, None, timeout, tx).await
+}
+
+pub(crate) struct ImageUpload {
+    pub path: PathBuf,
+    pub prefix: String,
+}
+
+impl ImageUpload {
+    async fn body(&self, payload: &Value) -> Result<(usize, reqwest::Body)> {
+        const IMAGE_FIELD: &str = "\"image_url\":{\"url\":\"";
+        let mut json = serde_json::to_string(payload)?;
+        // The application builds exactly one image_url object with an empty URL.
+        // Matching an object field also avoids matches inside JSON-escaped user text.
+        let (index, _) = json
+            .match_indices(IMAGE_FIELD)
+            .next()
+            .ok_or_else(|| anyhow!("missing image field in API payload"))?;
+        let suffix = json.split_off(index + IMAGE_FIELD.len());
+        json.push_str(&self.prefix);
+
+        let file = tokio::fs::File::open(&self.path).await?;
+        let length = usize::try_from(file.metadata().await?.len())?;
+        anyhow::ensure!(length > 0, "截图文件为空，请重新截图");
+        let content_length = base64::encoded_len(length, true)
+            .and_then(|encoded| encoded.checked_add(json.len()))
+            .and_then(|encoded| encoded.checked_add(suffix.len()))
+            .ok_or_else(|| anyhow!("截图文件过大"))?;
+        // Align all intermediate reads to whole base64 groups. Only the last
+        // chunk can contain padding. Reopening the file on retry resets the stream.
+        const CHUNK: usize = 48 * 1024;
+        let chunks = futures_util::stream::try_unfold(
+            (file, length, vec![0; CHUNK], Some(suffix.into_bytes())),
+            |(mut file, remaining, mut input, mut suffix)| async move {
+                let count = remaining.min(CHUNK);
+                if count == 0 {
+                    return Ok::<_, std::io::Error>(
+                        suffix.take().map(|bytes| (bytes, (file, 0, input, suffix))),
+                    );
+                }
+                file.read_exact(&mut input[..count]).await?;
+                let encoded = STANDARD.encode(&input[..count]).into_bytes();
+                Ok(Some((encoded, (file, remaining - count, input, suffix))))
+            },
+        );
+        let body = futures_util::stream::once(async { Ok(json.into_bytes()) }).chain(chunks);
+        Ok((content_length, reqwest::Body::wrap_stream(body)))
+    }
+}
+
+pub(crate) async fn stream_with_image(
+    config: &Config,
     mut payload: Value,
+    image: Option<&ImageUpload>,
     timeout: Duration,
     tx: &Sender<Event>,
 ) -> Result<String> {
@@ -161,12 +224,19 @@ pub async fn stream(
     let mut attempt = 0;
     let mut usage_fallback = false;
     loop {
-        let response = client
+        let request = client
             .post(config.api_url.trim())
-            .bearer_auth(config.api_key.trim())
-            .json(&payload)
-            .send()
-            .await;
+            .bearer_auth(config.api_key.trim());
+        let request = if let Some(image) = image {
+            let (length, body) = image.body(&payload).await?;
+            request
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .header(reqwest::header::CONTENT_LENGTH, length)
+                .body(body)
+        } else {
+            request.json(&payload)
+        };
+        let response = request.send().await;
         let response = match response {
             Ok(r) => r,
             Err(e) => {

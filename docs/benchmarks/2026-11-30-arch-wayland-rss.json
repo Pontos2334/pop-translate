@@ -1,0 +1,51 @@
+{
+  "date": "2026-11-30T20:25:53+08:00",
+  "baseline_commit": "34a9abaa559f37d2d9ec37eda1e5b6c1c5426833",
+  "baseline_sha256": "8229b95587cf5205c6a622d6a4343ed9e8d24d0e02594554fae44d82697591b2",
+  "optimized_build": "release from the working tree based on the baseline commit",
+  "optimized_sha256": "f01aa35f0703adb17aba5ddfab9c54e970e39f3e7260ea83cdc3b6af3019683f",
+  "platform": {
+    "os": "Arch Linux",
+    "kernel": "7.3.6-arch1-1",
+    "compositor": "niri 26.04 (v26.04-322-g2fbc6f3b-modified)",
+    "cpu": "AMD Ryzen 5 5600 6-Core Processor",
+    "logical_cpus": 12,
+    "gpu": "NVIDIA GeForce RTX 4060 Ti",
+    "window_logical_px": [680, 600]
+  },
+  "workload": {
+    "warmup_launches_per_scenario_per_build": 1,
+    "measured_launches_per_scenario_per_build": 3,
+    "idle_sample_seconds": 0.5,
+    "non_streaming_settle_seconds": 0.4,
+    "markdown_character_count": 2494,
+    "stream_chunks": 156,
+    "stream_chunk_interval_ms": 10,
+    "vision_fixture_dimensions_px": [2560, 1600],
+    "vision_fixture_bytes": 10468673,
+    "vision_fixture_sha256": "3ec10be2f06438d85a2d8a01901de6dd681c629ccceeb20a07580b7705e6dac8",
+    "cache_hit_sent_no_http_requests": true,
+    "complete_markdown_cached_in_all_markdown_runs": true,
+    "original_image_verified_in_all_vision_runs": true
+  },
+  "metric": "VmHWM in KiB, read from the main process before closing the window",
+  "optimized_budget_bytes_exclusive": 100000000,
+  "measured_peak_rss_kib_by_round": {
+    "chat_idle": {
+      "baseline": [242188, 244444, 245480],
+      "optimized": [60392, 60108, 60244]
+    },
+    "cached_translate": {
+      "baseline": [245496, 245640, 244456],
+      "optimized": [61832, 61084, 60820]
+    },
+    "markdown_stream": {
+      "baseline": [256352, 256160, 256488],
+      "optimized": [71260, 72008, 72392]
+    },
+    "vision_stream": {
+      "baseline": [339216, 340708, 339780],
+      "optimized": [73404, 73792, 73704]
+    }
+  }
+}

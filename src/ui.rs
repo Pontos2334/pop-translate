@@ -4,6 +4,7 @@ use crate::{
     config::Config,
     desktop::{self, Screenshot},
     history::History,
+    screenshot_preview,
     service::{Request, RequestTask, Service},
     state::{Entry, PageState},
 };
@@ -441,7 +442,7 @@ impl PopTranslate {
                 self.detailed
             },
             include_context: self.pages[index(tab)].state.include_context,
-            image: self.screenshot.as_ref().map(|s| s.path.clone()),
+            image: self.screenshot.clone(),
             ..Request::default()
         }
     }
@@ -762,7 +763,7 @@ impl PopTranslate {
                     this._capture_job = None;
                     match result {
                         Ok(Some(shot)) => {
-                            this.screenshot = Some(shot);
+                            this.set_screenshot(Some(shot), window, cx);
                             this.preview = false;
                             this.pages[3].state.include_context = true;
                             this.notice = None;
@@ -1268,7 +1269,7 @@ impl PopTranslate {
                                 .id("attachment-preview")
                                 .cursor_pointer()
                                 .child(
-                                    img(path)
+                                    screenshot_preview::show(path)
                                         .w(px(48.))
                                         .h(px(34.))
                                         .object_fit(ObjectFit::Contain),
@@ -1302,9 +1303,9 @@ impl PopTranslate {
                     )
                     .when(path.is_some(), |d| {
                         d.child(button("remove-attachment", "移除").on_click(cx.listener(
-                            |this, _, _, cx| {
+                            |this, _, window, cx| {
                                 this.pages[3].clear(cx);
-                                this.screenshot = None;
+                                this.set_screenshot(None, window, cx);
                                 this.preview = false;
                                 cx.notify();
                             },
@@ -1314,13 +1315,20 @@ impl PopTranslate {
             .when(self.preview, |d| {
                 d.when_some(path, |d, p| {
                     d.child(
-                        img(p)
+                        screenshot_preview::show(p)
                             .w_full()
                             .max_h(px(220.))
                             .object_fit(ObjectFit::Contain),
                     )
                 })
             })
+    }
+
+    fn set_screenshot(&mut self, shot: Option<Screenshot>, window: &mut Window, cx: &mut App) {
+        if let Some(previous) = self.screenshot.take() {
+            screenshot_preview::release(&previous.path, window, cx);
+        }
+        self.screenshot = shot;
     }
     fn conversation(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let i = index(self.tab);

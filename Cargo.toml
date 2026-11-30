@@ -7,7 +7,7 @@ description = "Native GPUI popup translation, explanation, chat and screenshot a
 
 [features]
 default = ["gui"]
-gui = ["dep:gpui-kit"]
+gui = ["dep:gpui-kit", "dep:image", "dep:png"]
 ui-tests = ["gui", "gpui-kit/test-support", "dep:gpui-wgpu"]
 
 [dependencies]
@@ -18,6 +18,8 @@ clap = { version = "4", features = ["derive"] }
 futures-util = "0.3"
 gpui-kit = { version = "=0.11.0", optional = true }
 gpui-wgpu = { package = "gpui-pre-wgpu", version = "=0.3.14", optional = true }
+image = { version = "0.25", default-features = false, optional = true }
+png = { version = "0.18", optional = true }
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls-native-roots"] }
 rusqlite = { version = "0.38", features = ["bundled"] }
@@ -35,6 +37,8 @@ which = "8"
 [patch.crates-io]
 # Keep the locked GPUI family; load selected font faces instead of whole families.
 gpui-pre-wgpu = { path = "vendor/gpui-pre-wgpu" }
+# Render the Wayland popup into shared memory by default.
+gpui-pre-linux = { path = "vendor/gpui-pre-linux" }
 
 [profile.dev]
 debug = 0

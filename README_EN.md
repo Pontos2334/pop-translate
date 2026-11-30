@@ -81,6 +81,7 @@ Environment variables override saved settings:
 | `POP_TRANSLATE_VISION_MODEL` | Vision model |
 | `POP_TRANSLATE_CONFIG_DIR` | Alternative config/cache directory |
 | `POP_TRANSLATE_LOG_LEVEL` | Logging filter, default `warn` |
+| `POP_TRANSLATE_RENDERER` | Wayland defaults to low-memory software rendering. Set `wgpu` for GPU rendering. X11 uses GPU rendering. |
 
 `--config-dir /path/to/directory` also isolates configuration and cache. Development should use a localhost mock and fake credentials, with real provider environment variables removed.
 

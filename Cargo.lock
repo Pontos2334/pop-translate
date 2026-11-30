@@ -2914,8 +2914,6 @@ dependencies = [
 [[package]]
 name = "gpui-pre-linux"
 version = "0.3.14"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9515d52d8378c5dda95b3b2536d3d05ea2431bc25d1d8bb4cdeb32f21090f4a1"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -2934,6 +2932,7 @@ dependencies = [
  "gpui-pre-wgpu",
  "libc",
  "log",
+ "memmap2",
  "notify-rust",
  "oo7",
  "open",
@@ -2942,6 +2941,8 @@ dependencies = [
  "smallvec",
  "smol",
  "strum",
+ "tempfile",
+ "tiny-skia",
  "url",
  "uuid",
  "wayland-backend",
@@ -5516,6 +5517,8 @@ dependencies = [
  "futures-util",
  "gpui-kit",
  "gpui-pre-wgpu",
+ "image",
+ "png 0.18.1",
  "regex",
  "reqwest",
  "rusqlite",
