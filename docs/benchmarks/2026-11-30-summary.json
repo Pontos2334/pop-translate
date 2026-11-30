@@ -1,0 +1,164 @@
+{
+  "metadata": {
+    "date": "2026-11-30T16:49:39+0800",
+    "commit": "8ba93a14c657d42faa3867acdba9e5188af0f07f",
+    "kernel": "7.3.3-200.fc44.x86_64",
+    "python": "3.14.10",
+    "cpu": "Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz",
+    "logical_cpus": 8,
+    "ram_mib": 15849.57421875,
+    "niri": {
+      "cli": "26.04",
+      "compositor": "26.04"
+    },
+    "binary_bytes": 44091768,
+    "binary_sha256": "6ca8b2730d7e9ae16600b56918dea48019f778da60f4fb4f9b4c5d444c1bcb59",
+    "args": {
+      "binary": "/home/keep/programming-file/pop-translate/target/release/pop-translate",
+      "python": "/usr/bin/python3",
+      "rounds": 15,
+      "stream_rounds": 5,
+      "idle_seconds": 3.0,
+      "settle_seconds": 1.0,
+      "chunk_chars": 16,
+      "chunk_interval": 0.03,
+      "output": null
+    },
+    "markdown_chars": 2494,
+    "markdown_utf8_bytes": 4450,
+    "chunks": 156,
+    "cache_hit_asserted_no_http": true,
+    "seed": 20261130,
+    "cpu_percent": "100% = one logical core",
+    "startup": "Popen call to niri WindowOpenedOrChanged event; warm OS/shader cache; not presentation feedback",
+    "cache_policy": "shared isolated HOME/cache; reset and seed SQLite before every launch",
+    "stream_policy": "release identical stream after mapping and resizing; CPU sampled before release through 500 ms after DONE",
+    "gtk": "4.22.5",
+    "display": "1920x1080, scale 1.25, 680x600 logical window",
+    "renderer_driver": "i915, 0000:00:02.0",
+    "cpu_governor": "powersave",
+    "rustc": "1.100.0 (0ef1bc386 2026-11-09), Fedora 1.100.0-1.fc44",
+    "measured_launches": 70,
+    "excluded_warmups": 6
+  },
+  "scenarios": {
+    "chat_idle": {
+      "python": {
+        "samples": 15,
+        "medians": {
+          "map_ms": 415.94673700092244,
+          "idle_cpu_pct": 3.9806044121221698,
+          "rss_mib": 159.23828125,
+          "pss_mib": 89.5703125,
+          "uss_mib": 82.5703125,
+          "threads": 13,
+          "lifetime_peak_rss_mib": 161.49609375,
+          "drm_resident_mib": 50.39453125
+        },
+        "map_range_ms": [
+          411.3732549994893,
+          430.02537099891924
+        ]
+      },
+      "rust": {
+        "samples": 15,
+        "medians": {
+          "map_ms": 257.7104550000513,
+          "idle_cpu_pct": 0.9891009932881611,
+          "rss_mib": 169.73828125,
+          "pss_mib": 109.6845703125,
+          "uss_mib": 102.89453125,
+          "threads": 26.0,
+          "lifetime_peak_rss_mib": 169.73828125,
+          "drm_resident_mib": 59.45703125
+        },
+        "map_range_ms": [
+          249.0424300012819,
+          288.31369600084145
+        ]
+      }
+    },
+    "cached_translate": {
+      "python": {
+        "samples": 15,
+        "medians": {
+          "map_ms": 402.82071999899927,
+          "idle_cpu_pct": 0.0,
+          "rss_mib": 160.6875,
+          "pss_mib": 90.052734375,
+          "uss_mib": 83.04296875,
+          "threads": 13.0,
+          "lifetime_peak_rss_mib": 171.44140625,
+          "drm_resident_mib": 50.39453125
+        },
+        "map_range_ms": [
+          394.03584700266947,
+          428.29911499939044
+        ]
+      },
+      "rust": {
+        "samples": 15,
+        "medians": {
+          "map_ms": 252.65012399904663,
+          "idle_cpu_pct": 0.0,
+          "rss_mib": 170.62109375,
+          "pss_mib": 110.013671875,
+          "uss_mib": 102.953125,
+          "threads": 26.0,
+          "lifetime_peak_rss_mib": 170.62109375,
+          "drm_resident_mib": 59.45703125
+        },
+        "map_range_ms": [
+          243.55466199995135,
+          280.4112029989483
+        ]
+      }
+    },
+    "markdown_stream": {
+      "python": {
+        "samples": 5,
+        "medians": {
+          "map_ms": 417.52353999982006,
+          "idle_cpu_pct": 0.0,
+          "rss_mib": 165.6796875,
+          "pss_mib": 94.068359375,
+          "uss_mib": 86.61328125,
+          "threads": 13.0,
+          "lifetime_peak_rss_mib": 173.45703125,
+          "request_ms": 209.8677760004648,
+          "stream_cpu_ms": 899.9999999999998,
+          "stream_cpu_pct": 17.349347768053516,
+          "server_stream_ms": 4680.266310999286,
+          "observed_stream_peak_pss_mib": 94.033203125,
+          "drm_resident_mib": 50.39453125
+        },
+        "map_range_ms": [
+          408.45365100176423,
+          422.8617000007944
+        ]
+      },
+      "rust": {
+        "samples": 5,
+        "medians": {
+          "map_ms": 262.8404050010431,
+          "idle_cpu_pct": 0.0,
+          "rss_mib": 178.75,
+          "pss_mib": 117.30859375,
+          "uss_mib": 109.796875,
+          "threads": 26.0,
+          "lifetime_peak_rss_mib": 178.75,
+          "request_ms": 250.01319399962085,
+          "stream_cpu_ms": 1470.0,
+          "stream_cpu_pct": 28.332490131116238,
+          "server_stream_ms": 4680.184545999509,
+          "observed_stream_peak_pss_mib": 116.94921875,
+          "drm_resident_mib": 59.45703125
+        },
+        "map_range_ms": [
+          254.8746040010883,
+          270.7977430000028
+        ]
+      }
+    }
+  }
+}

@@ -103,7 +103,7 @@ cargo test --features ui-tests --lib
 cargo run -- --empty
 ```
 
-See [implementation and validation notes](docs/gpui-implementation.md) for the module map and verification boundaries. Headless Unicode/input tests do not validate an actual Fcitx5/IBus candidate window. Cross-desktop screenshots, pinning and real IME behavior need testing in those environments. No GTK-versus-GPUI performance benchmark has been completed.
+See [implementation and validation notes](docs/gpui-implementation.md) for the module map and verification boundaries. Headless Unicode/input tests do not validate an actual Fcitx5/IBus candidate window. Cross-desktop screenshots, pinning and real IME behavior need testing in those environments. The [Rust/GTK performance report](docs/performance-comparison.md) records 70 measured launches on this machine: Rust reduced window-mapping time by about 37–38%, but used about 20–23 MiB more steady-state PSS and 63% more CPU time for the tested Markdown stream. These warm-cache, localhost-mock results do not establish cold-start or real-provider first-token latency improvements.
 
 ## License
 

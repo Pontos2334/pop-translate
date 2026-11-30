@@ -113,7 +113,7 @@ cargo test --features ui-tests --lib   # 包含 GPUI 无头交互/布局测试
 cargo run -- --empty
 ```
 
-`src/` 内含配置、缓存、API、提示词/业务逻辑、桌面适配、状态机和 GPUI 界面。架构及验证边界见 [实施记录](docs/gpui-implementation.md)。自动化文本输入检查不等于真实 Fcitx5/IBus 候选窗验证；跨桌面截图、置顶和输入法仍需在对应环境实测。尚未进行 GTK 与 GPUI 的性能对照，不作启动速度或内存收益承诺。
+`src/` 内含配置、缓存、API、提示词/业务逻辑、桌面适配、状态机和 GPUI 界面。架构及验证边界见 [实施记录](docs/gpui-implementation.md)。自动化文本输入检查不等于真实 Fcitx5/IBus 候选窗验证；跨桌面截图、置顶和输入法仍需在对应环境实测。本机 70 次启动对照见 [Rust/GTK 性能测试报告](docs/performance-comparison.md)：Rust 窗口启动耗时减少约 37%–38%，但常态 PSS 内存增加约 20–23 MiB，本次 Markdown 流式负载的 CPU 时间增加约 63%。测试采用温热缓存和本地模拟 API，不代表冷启动或真实模型首字延迟。
 
 ## 许可
 
