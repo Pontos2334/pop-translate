@@ -1,168 +1,110 @@
 # Pop Translate
 
-**English** | [中文](./README.md)
+[中文](README.md)
 
-A lightweight, beautiful AI-powered word selection translation and explanation tool for Linux (native GTK4, Wayland/X11 support).
+A Linux popup for selection translation, explanations, multi-turn chat, and screenshot analysis. Bind it to a desktop shortcut; closing the window exits the application without a resident backend.
 
-Select any text, press a global shortcut, and get instant translation, detailed explanation, or an interactive chat in a premium, hardware-accelerated macOS-style popup window.
+On `feat/gpui-rust`, **both the UI and backend are Rust**. The UI uses GPUI / GPUI Kit; Tokio and reqwest handle requests, and rusqlite manages the cache. The default installed executable needs no Python, GTK, or PyGObject runtime. The original `pop_translate/` implementation remains available as a reference and explicit fallback through `install-gtk.sh`.
 
-![screenshot](screenshot_v3.png)
+## Features
 
-## ✨ Features
+- Bidirectional Chinese/English translation, source editing, copy and regenerate. Translations remain selectable plain text with literal Markdown characters and line breaks.
+- Explanations with text/code detection, short/detailed modes, streamed Markdown and code blocks.
+- Chat with context controls, cancellation, user-message editing and replay, regeneration and clearing.
+- Screenshot attachments, preview/removal, smart/detailed analysis, and image-aware follow-up questions while context is enabled.
+- OpenAI-compatible endpoints, custom text/vision models, shared thinking controls, collapsible reasoning, usage and generation speed.
+- Compatible config/database locations and version/model/source cache keys; entries expire after 24 hours without use. Failed, cancelled and thinking requests are not cached.
+- Wayland/X11 clipboard adapters, kitty/ydotool copy support, URL/calibre integration, and pinning that disables inactivity close. Actual keep-above is attempted on KDE.
 
-- **🚀 GUI Initial Configuration** — No command-line setup required! If no API key is configured on first start, a beautiful GUI configuration wizard will guide you to set your API Key, API URL, and Model.
-- **🎨 Content-First, Lightweight Interface** — A single compact header holds the brand, tabs, and window actions. The source stays quiet in small print (clamped to three lines), while the translation/explanation is the visual hero: larger type, more breathing room. Model, thinking, and regenerate controls move to a slim footer so they never crowd the result. A light palette, blue accent, and one consistent icon set tie the four tabs together.
-- **🗂️ Powerful Tabbed Workflow**:
-  - **Translate (翻译)** — Instant translation with smart bidirectional language detection (English ⇄ Chinese). Support for inline text editing to refine the source text.
-  - **Explain (解释)** — A clear Markdown hierarchy for unfamiliar concepts, syntax, or words, with short and detailed modes.
-  - **Chat (对话)** — A content-first transcript where assistant replies flow without heavy bubbles. The input, model, thinking, and context controls share one compact composer card; replies support copy, edit, and regenerate.
-  - **Vision (识图)** — Capture a screen region and send the image straight to a vision LLM (e.g. `deepseek-flash`): transcribe and translate text in the image, explain errors/code, or describe charts. Analysis and follow-up questions share the same chat-bubble UI with full multi-turn conversation (the screenshot is re-sent to the model on every turn), message editing, regeneration, and one-click copy; switch between "smart analysis" and "detailed description" modes to re-analyze.
-- **🧠 Collapsible Thinking Process Panel** — Streams and visualizes the reasoning process (e.g. DeepSeek-R1) in a native collapsible expander (`Gtk.Expander`) with a premium left border. Auto-collapses when generating finishes to keep the UI clean.
-- **🧹 Reset to Pure Chat** — Clear Chat and all cached text/translation/explanation context with a single click of the "Clear Content (清空内容)" button to switch to pure dialog.
-- **⚡ Keyboard-First Navigation** — Operates entirely mouse-free. Easy-to-remember shortcuts for tab switching, copying, editing, and toggling options. Supports smart `Esc` key interception (stops active stream generation instead of closing the window).
-- **📭 Content-Driven Layout** — Short messages stay compact, while GTK's native text layout handles long replies, Markdown, and window resizing. Content scrolls independently of the footer settings and composer. Long source text clamps to three lines with an expand toggle. Screenshots appear in a compact attachment strip with a clickable preview, and active generation can be stopped from the composer.
-- **🔒 Security & API Leak Protection** — Automatic redaction and sanitization of API keys, Bearer tokens, or generic `sk-` credentials in error messages or logs.
-- **💾 Local SQLite Caching** — Identical selection queries hit a local SQLite cache instantly, avoiding duplicate API calls. Auto-clears entries older than 24 hours to stay lightweight.
-- **🛸 Zero Idle Footprint** — Designed as a popup widget. Standard processes exit instantly upon closing, consuming zero background RAM.
-- **🔄 Synchronized Thinking State** — Seamless sync of the "Thinking" state toggles across Translate, Explain, and Chat tabs.
+## Build and install
 
----
+Use a recent Rust stable toolchain, a C/C++ toolchain, pkg-config and GPUI's Linux graphics development libraries. The local verified environment is Fedora with niri/Wayland and Rust 1.100.0. See the [GPUI Kit dependency script](https://github.com/longbridge/gpui-kit/blob/main/script/install-linux.sh) for distribution-specific dependencies.
 
-## ⌨️ Global & Local Keyboard Shortcuts
+Fedora example:
 
-Pop Translate is designed with keyboard-first users in mind. 
-
-### Local Window Shortcuts (when window is active):
-- `S` — Switch to **Translate (翻译)** Tab
-- `W` — Switch to **Explain (解释)** Tab
-- `C` — Switch to **Chat (对话)** Tab
-- `V` — Switch to **Vision (识图)** Tab (start a capture directly from the empty tab)
-- `E` — **Edit (编辑)** original text
-- `R` — **Regenerate (重生成)** translation / explanation / chat message
-- `Y` — **Copy (复制)** translated text (only in Translate tab)
-- `F` — **Search (搜索)** selection online (opens in your default browser via Bing, or opens URL directly if selection is a URL)
-- `P` — **Pin / unpin** popup above other windows (KDE Wayland)
-- `T` — **Toggle Thinking Mode (思考)**
-- `X` — **Toggle Context (上下文)** inclusion in Chat mode / Vision mode (when off in Vision, follow-ups no longer include the screenshot)
-- `Esc` — **Close (关闭)** popup window (during streaming, `Esc` cancels loading first instead of closing the window)
-
----
-
-## 📦 Requirements
-
-| Dependency | Purpose |
-|-----------|---------|
-| `python3` | Runtime |
-| `python-gobject` | GTK4 Python bindings |
-| `gtk4` | GUI toolkit |
-| `wl-clipboard` | Get selected text on Wayland |
-| `xclip` (optional) | Fallback for X11 selection |
-| `ydotool` (optional) | Simulate copy keystroke on Wayland |
-| `xdotool` (optional) | Simulate copy keystroke on X11 |
-
----
-
-## 🚀 Quick Start
-
-### 1. Install dependencies
-
-**Arch Linux:**
-```bash
-sudo pacman -S python python-gobject gtk4 wl-clipboard xclip ydotool
+```sh
+sudo -A dnf install gcc gcc-c++ clang cmake make pkgconf-pkg-config \
+  libxcb-devel libxkbcommon-devel libxkbcommon-x11-devel wayland-devel \
+  fontconfig-devel freetype-devel openssl-devel
 ```
 
-**Debian/Ubuntu:**
-```bash
-sudo apt install python3 python3-gi gir1.2-gtk-4.0 wl-clipboard xclip ydotool
+A working graphics driver is required. Install `wl-clipboard` for Wayland selection or `xclip` for X11. Automatic copying optionally uses `ydotool` or `xdotool`; ydotool needs an accessible daemon/socket. Fedora's `/tmp/.ydotool_socket` fallback is supported.
+
+Screenshot capture delegates to installed tools: `grim` + `slurp`, Snipaste, spectacle, gnome-screenshot or scrot, depending on the session. Window minimization, activation and keep-above remain subject to compositor policy. Binding `pop-translate --vision` captures before the popup opens.
+
+```sh
+./install.sh                   # locked release build, install and register
+cargo build --locked --release # build only
+
+# Stage an install without changing desktop/URL/calibre settings
+PREFIX=/tmp/pop-translate-stage POP_TRANSLATE_BUILD_PROFILE=debug ./install.sh --no-register
 ```
 
-**Fedora:**
-```bash
-sudo dnf install python3 python3-gobject gtk4 wl-clipboard xclip ydotool
+The installer supports `PREFIX` (default `~/.local`), `CARGO_TARGET_DIR` and `POP_TRANSLATE_BUILD_PROFILE=debug|release`. Add the prefix's `bin` directory to `PATH`. Running `./install-gtk.sh` explicitly installs the legacy version and overwrites the command of the same name.
+
+## Usage
+
+```sh
+pop-translate
+pop-translate --empty
+pop-translate --text 'Hello world'
+pop-translate --text 'Explain ownership' --tab explain
+pop-translate --empty --tab chat
+pop-translate --vision          # also -i
+pop-translate 'pop-translate://explain?q=hello%20world'
 ```
 
-### 2. Install Pop Translate
+The default command simulates copy and reads selection; `--text` and URL input bypass clipboard access. Bind `pop-translate` and `pop-translate --vision` to global shortcuts in your desktop environment. The app id remains `com.translate.popup`. The window closes after three minutes of inactivity unless pinned or generating.
 
-Clone the repository and run the installer script:
-```bash
-./install.sh
-```
+| Key | Action |
+| --- | --- |
+| `S` / `W` / `C` / `V` | Translate / Explain / Chat / Vision |
+| `E` / `R` / `Y` / `F` | Edit source / regenerate / copy result / search source |
+| `T` / `X` / `P` | Thinking / chat or vision context / pin |
+| `Enter` / `Shift+Enter` | Send / newline in chat |
+| `Ctrl+Enter` | Apply source or message edit |
+| `Esc` | Stop first, then dismiss editing/help/settings or input focus, finally close |
 
-### 3. Enable ydotool daemon (recommended for Wayland)
+Single-letter shortcuts do not intercept input text. Press Enter or move focus out of the model input to commit a custom name.
 
-To automatically copy selected text when the hotkey is pressed, enable the ydotool daemon:
+## Configuration
 
-```bash
-systemctl --user enable --now ydotool
-```
+The default directory is `~/.config/pop-translate/`, containing `config.json` and `history.db`. Existing GTK configuration/cache files remain readable. Config writes are atomic with Unix file mode `0600`.
 
-> **Note:** Without ydotool, Pop Translate still works but reads existing clipboard content instead of the current selection. X11 users use xdotool which requires no extra setup.
+Environment variables override saved settings:
 
-### 4. Initialize & Configure
+| Variable | Purpose |
+| --- | --- |
+| `POP_TRANSLATE_API_KEY` | API key |
+| `POP_TRANSLATE_API_URL` | Full chat/completions URL |
+| `POP_TRANSLATE_MODEL` | Text model |
+| `POP_TRANSLATE_VISION_MODEL` | Vision model |
+| `POP_TRANSLATE_CONFIG_DIR` | Alternative config/cache directory |
+| `POP_TRANSLATE_LOG_LEVEL` | Logging filter, default `warn` |
 
-Simply run `pop-translate` in your terminal or trigger it. 
+`--config-dir /path/to/directory` also isolates configuration and cache. Development should use a localhost mock and fake credentials, with real provider environment variables removed.
 
-If it's your first run, a setup wizard will appear:
-1. Enter your **API Key** (e.g. your DeepSeek or OpenAI key).
-2. Enter your **API URL** (Defaults to `https://api.deepseek.com/chat/completions`).
-3. Enter your **Model Name** (defaults to `deepseek-flash`; `deepseek-v4-pro` is also available).
-4. Optional: enter the **Vision Model Name** (defaults to `deepseek-flash`, used by the Vision tab for screenshot analysis).
-5. Click **Save** (保存).
+The original default endpoint/model values are retained (DeepSeek chat/completions and `deepseek-flash`). Configure names and capabilities according to your provider; image support, thinking and optional request fields depend on the service.
 
-Your configuration will be securely saved to `~/.config/pop-translate/config.json`.
-
-*(Alternatively, you can configure them via environment variables `POP_TRANSLATE_API_KEY`, `POP_TRANSLATE_API_URL`, and `POP_TRANSLATE_MODEL` in your `.bashrc` or `.zshrc`)*
-
-### 5. Configure Global Keyboard Shortcut
-
-**KDE Plasma:**
-1. Open **System Settings** → **Shortcuts** → **Custom Shortcuts**.
-2. Click **Edit** → **New** → **Global Shortcut** → **Command/URL**.
-3. Name it `Pop Translate`.
-4. Trigger: Set your desired hotkey (e.g., `Ctrl+Alt+T`).
-5. Action: Enter `pop-translate`.
-6. Click **Apply**.
-
-**Other Desktops (GNOME, i3, Sway, Hyprland, etc.):**
-Bind the executable `pop-translate` to your preferred keyboard shortcut in your desktop environment or window manager settings.
-
-> **Vision hotkey:** bind another global shortcut to `pop-translate --vision` (or `pop-translate -i`) to select a screen region and send it straight to the vision model. You can also switch to the **识图 (Vision)** tab and click 「截图并分析」.
-
-### 6. Connect calibre Viewer
-
-The installer registers a `pop-translate://` URL handler and tries to set calibre viewer's internet search URL to:
+Installation, or `pop-translate --register`, registers the URL handler. If the calibre viewer config exists, the application backs it up and updates only its network-search URL to:
 
 ```text
 pop-translate://explain?q={q}
 ```
 
-After that, select text in calibre viewer and click the selection popup bar's network-search button to open Pop Translate on the Explain tab. This passes the selected text directly and does not depend on global shortcuts, simulated copy, or clipboard reads.
+This can also be entered manually in calibre's viewer preferences.
 
-If the button still opens a browser, manually set calibre viewer's "URL to query when searching the internet" to the URL above.
+## Development
 
----
+```sh
+cargo fmt --check
+cargo test --no-default-features
+cargo test --features ui-tests --lib
+cargo run -- --empty
+```
 
-## 🛠️ Configuration Options
+See [implementation and validation notes](docs/gpui-implementation.md) for the module map and verification boundaries. Headless Unicode/input tests do not validate an actual Fcitx5/IBus candidate window. Cross-desktop screenshots, pinning and real IME behavior need testing in those environments. No GTK-versus-GPUI performance benchmark has been completed.
 
-All settings can be customized through the GUI setup or override via environment variables:
+## License
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `POP_TRANSLATE_API_KEY` | *(Required)* | OpenAI-compatible API Key |
-| `POP_TRANSLATE_API_URL` | `https://api.deepseek.com/chat/completions` | API endpoint URL |
-| `POP_TRANSLATE_MODEL` | `deepseek-flash` | Model name |
-| `POP_TRANSLATE_VISION_MODEL` | `deepseek-flash` | Vision model name for the Vision tab |
-
----
-
-## 🎨 Themes & Styling
-
-The interface features custom styling located in `pop_translate/css.py`, built on hardware-accelerated GTK4 CSS nodes. It uses a soft plum/lavender light palette and **inherits the system GTK font family**, with 16–18px medium-weight text for translations, explanations, and chat, plus semibold buttons and labels for readability. You can edit the design tokens in `css.py` to change the palette, shadow, roundness, or typography.
-
-UI icons come from [Material Design Icons](https://pictogrammers.com/library/mdi/) (Apache-2.0) and live in `pop_translate/ui/icons/`; see the `LICENSE` file in that directory.
-
----
-
-## 📄 License
-
-Distributed under the **MIT License**. See `LICENSE` for details.
+The project is [MIT licensed](LICENSE). GPUI, GPUI Kit and other dependencies have their own licenses. The legacy GTK icon license remains in its original directory.

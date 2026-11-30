@@ -1,168 +1,120 @@
 # Pop Translate
 
-[English](./README_EN.md) | **中文**
+[English](README_EN.md)
 
-一款专为 Linux 设计的轻量、美观的 AI 划词翻译与解释工具（原生支持 GTK4，完美兼容 Wayland 与 X11）。
+Linux 桌面划词翻译、概念解释、多轮对话和截图分析工具。全局快捷键启动弹窗，关闭后退出，无常驻后端。
 
-选中任意文本，按下全局快捷键，即可在 macOS 风格的硬件加速窗口中，瞬间获得 AI 翻译、概念解析或进行多轮交互式对话。
+本分支 `feat/gpui-rust` 将界面和后端全部迁移到 **Rust**：使用 **GPUI / GPUI Kit** 绘制界面，Tokio + reqwest 处理请求，rusqlite 管理本地缓存。默认安装运行 Rust 二进制，不需要 Python、GTK 或 PyGObject。原 Python/GTK 实现保留在 `pop_translate/`，用于对照及回退。
 
-![screenshot](screenshot_v3.png)
+## 功能
 
-## ✨ 特性
+- **翻译**：中英文自动互译；编辑原文、复制、重新生成；译文按纯文本展示，保留换行和 Markdown 字面符号。
+- **解释**：普通文字和代码/错误自动识别，简短/详细模式，流式 Markdown、代码块与可选择文本。
+- **对话**：多轮上下文、停止、编辑用户消息后重放、重新生成、复制及清空上下文。
+- **识图**：区域截图、附件预览与移除、智能分析/详细描述；开启上下文时每次追问均携带截图。
+- **模型与配置**：OpenAI 兼容接口；自定义文本/视觉模型；思考开关、可折叠思考过程、usage 和生成速度；首次启动提供配置向导。
+- **缓存**：沿用原配置目录和 SQLite 表结构；按原文、模型及提示词版本区分，24 小时未使用的记录过期；错误、取消和思考请求不写入缓存。
+- **桌面集成**：Wayland/X11 剪贴板、kitty/ydotool 选词、calibre URL 入口；固定窗口时停止自动关闭，KDE 可尝试真正置顶。
 
-- **🚀 图形化初次配置** — 告别繁琐的命令行！首次运行时若未配置 API Key，将自动弹出精致的配置向导，指引您填写 API 密钥、API 地址以及模型名称。
-- **🎨 内容优先的轻量界面** — 单行紧凑页头承载品牌、标签与窗口操作，原文以安静的小字折叠展示，译文/解释作为视觉主角使用更大字号和留白；模型、思考与重新生成收进底部设置栏，不再挤占内容。浅色背景、蓝色强调色与统一图标集保证四个页面观感一致。
-- **🗂️ 四合一多功能工作流**：
-  - **翻译 (Translate)** — 智能中英文双向自动检测与互译。支持在窗口内直接编辑原文并重新翻译。
-  - **解释 (Explain)** — 以清晰的 Markdown 层级对生词、学术术语或复杂概念提供深度解析，支持简短/详细两种模式。
-  - **对话 (Chat)** — 内容优先的交互式对话：AI 回复不再套厚重气泡，输入框与模型/思考/上下文设置合并为一张紧凑的编辑卡片，支持一键复制、编辑与重新生成。
-  - **识图 (Vision)** — 截取屏幕区域，将图片直接发给视觉大模型（如 `deepseek-flash`）分析：转录图中文字并翻译、解读报错与代码、描述图表内容。分析与追问共用聊天气泡界面，支持多轮对话（每轮都会把截图重新发给模型）、编辑消息、重新生成与一键复制；也可切换「智能分析 / 详细描述」两种模式重新解析。
-- **🧠 智能思维过程面板** — 支持流式解析并实时呈现真实的思维链（如 DeepSeek-R1 思考模型）。采用**原生折叠控件 (`Gtk.Expander`)** 承载思维轨迹（带钢灰色左边框美化），生成中展开呈现，生成结束后自动闭合，极大保持对话清爽。
-- **🧹 一键纯净对话** — 在对话页提供“清空内容”按钮，点击后清空当前对话气泡与历史缓存上下文（包括之前的翻译和解释内容），进入全新纯净的自由对话模式。
-- **⚡ 全键盘友好导航** — 专为效率极客打造，完全免鼠标操作。通过易记的快捷键进行切页、复制、重新生成与设置开关。支持智能 `Esc` 键控制（生成中按 `Esc` 优先中止 API 流，不直接关闭窗口）。
-- **📭 内容驱动的自适应布局** — 短消息按实际内容紧凑显示，长文本与 Markdown 使用 GTK 原生布局换行；窗口缩窄后重新计算高度。长内容在独立内容区滚动，底部设置栏与聊天输入区保持可见。原文超过三行自动折叠并可展开。截图使用紧凑附件栏，点击缩略图即可预览；生成时可直接点击「停止」。
-- **🔒 敏感凭证防泄漏** — 内置 API 报错拦截与脱敏机制，自动通过正则红线过滤并隐藏报错日志中可能出现的 API Key、Bearer Token 等凭证，保障开源安全。
-- **💾 SQLite 本地智能缓存** — 相同文本的二次划词直接命中本地 SQLite 缓存，避免重复请求 API 产生资费；缓存记录超过 24 小时自动清理，保持轻量。
-- **🛸 极致轻量，零后台常驻** — 纯粹的弹窗工具设计，窗口关闭后所有子线程及应用进程立即安全退出，不占用任何后台系统内存。
-- **🔄 全局思考状态同步** — 各个功能标签页的“思考”开关状态全局联动同步，多端统合。
+## 构建和安装
 
----
+需要较新的 Rust stable、C/C++ 编译工具、pkg-config，以及 GPUI 的 Linux 图形开发库。当前本机验证环境为 Fedora + niri/Wayland，Rust 1.100.0。不同发行版的依赖名称可参考 [GPUI Kit Linux 安装脚本](https://github.com/longbridge/gpui-kit/blob/main/script/install-linux.sh)。
 
-## ⌨️ 键盘快捷键导航
+Fedora 构建依赖示例：
 
-为了极致的划词效率，Pop Translate 支持全键盘操作。
-
-### 本地窗口快捷键（窗口激活时有效）：
-- `S` — 切换至 **翻译** 标签页
-- `W` — 切换至 **解释** 标签页
-- `C` — 切换至 **对话** 标签页
-- `V` — 切换至 **识图** 标签页（无截图时可在页内直接发起「截图并分析」）
-- `E` — **编辑** 原文
-- `R` — **重新生成** 当前内容（重译/重解释/重新发送对话）
-- `Y` — **复制** 译文（仅在翻译页有效）
-- `F` — **网络搜索** 选中文本（若选中的是 URL 则直接在默认浏览器中打开，否则使用 Bing 搜索）
-- `P` — **置顶/取消置顶** 翻译视窗（KDE Wayland）
-- `T` — **开启/关闭 思考模式**（Thinking Mode）
-- `X` — **开启/关闭 包含上下文**（对话页/识图页有效；识图页关闭后追问不再附带截图）
-- `Esc` — **关闭** 翻译视窗（对话流式生成中按 `Esc` 则优先**中止生成**并移除空消息气泡）
-
----
-
-## 📦 依赖要求
-
-| 依赖项 | 用途 |
-|-----------|---------|
-| `python3` | 运行环境 |
-| `python-gobject` | GTK4 Python 绑定库 |
-| `gtk4` | GUI 工具包 |
-| `wl-clipboard` | Wayland 划词剪贴板获取 |
-| `xclip` (可选) | X11 桌面环境兼容获取 |
-| `ydotool` (可选) | Wayland 下模拟按键复制选中内容 |
-| `xdotool` (可选) | X11 下模拟按键复制选中内容 |
-
----
-
-## 🚀 快速开始
-
-### 1. 安装系统依赖
-
-**Arch Linux:**
-```bash
-sudo pacman -S python python-gobject gtk4 wl-clipboard xclip ydotool
+```sh
+sudo -A dnf install gcc gcc-c++ clang cmake make pkgconf-pkg-config \
+  libxcb-devel libxkbcommon-devel libxkbcommon-x11-devel wayland-devel \
+  fontconfig-devel freetype-devel openssl-devel
 ```
 
-**Debian/Ubuntu:**
-```bash
-sudo apt install python3 python3-gi gir1.2-gtk-4.0 wl-clipboard xclip ydotool
-```
+系统须有可用的图形驱动。Wayland 选词安装 `wl-clipboard`；X11 使用 `xclip`。模拟复制可选 `ydotool` / `xdotool`，其中 ydotool 需要可用的守护进程与 socket。支持 Fedora 的 `/tmp/.ydotool_socket` 回退。
 
-**Fedora:**
-```bash
-sudo dnf install python3 python3-gobject gtk4 wl-clipboard xclip ydotool
-```
+截图根据桌面调用已有工具：Wayland 可使用 `grim` + `slurp` 或 Snipaste；还支持 spectacle、gnome-screenshot、scrot。截图工具不随二进制捆绑。合成器可能限制窗口最小化、激活和置顶；可直接为 `pop-translate --vision` 绑定快捷键，在窗口打开前截图。
 
-### 2. 安装 Pop Translate
-
-克隆本仓库到本地，并运行安装脚本：
-```bash
+```sh
+# 默认构建 release，安装到 ~/.local/bin，并注册 URL / calibre 集成
 ./install.sh
+
+# 仅构建，不安装
+cargo build --locked --release
+
+# 调试安装到临时位置，不修改桌面注册
+PREFIX=/tmp/pop-translate-stage POP_TRANSLATE_BUILD_PROFILE=debug ./install.sh --no-register
 ```
 
-### 3. 启用 ydotool 守护进程（Wayland 推荐）
+安装器支持 `PREFIX`、`CARGO_TARGET_DIR` 和 `POP_TRANSLATE_BUILD_PROFILE=debug|release`。确保安装目录的 `bin` 在 `PATH` 中。旧 GTK 版可显式运行 `./install-gtk.sh` 安装；该操作会覆盖同名命令。
 
-为了在按快捷键时自动复制选中内容，需要启用 ydotool 守护进程：
+## 使用
 
-```bash
-systemctl --user enable --now ydotool
+```sh
+pop-translate                         # 模拟复制并读取选中文本，自动选择翻译或解释
+pop-translate --empty                 # 空白弹窗 / 首次配置
+pop-translate --text 'Hello world'    # 直接传入文字，不读取或覆盖剪贴板
+pop-translate --text '这是什么意思' --tab explain
+pop-translate --empty --tab chat
+pop-translate --vision                # 区域截图并分析；也可使用 -i
+pop-translate 'pop-translate://explain?q=hello%20world'
 ```
 
-> **注：** 未启用 ydotool 时，Pop Translate 仍可正常工作，但会读取剪贴板中已有的内容，而非当前选中的文字。X11 用户使用 xdotool，无需额外配置。
+在桌面环境中，把 `pop-translate` 和 `pop-translate --vision` 绑定到习惯的全局快捷键。应用标识保留为 `com.translate.popup`，便于沿用 niri/KWin 等窗口规则。无操作三分钟后自动关闭；生成中和固定状态不自动关闭。
 
-### 4. 初始化配置
+### 窗口内快捷键
 
-在终端直接输入并运行 `pop-translate`，或初次通过全局快捷键唤醒。
+| 按键 | 功能 |
+| --- | --- |
+| `S` / `W` / `C` / `V` | 翻译 / 解释 / 对话 / 识图 |
+| `E` | 编辑原文 |
+| `R` | 重新生成 |
+| `Y` | 复制当前结果 |
+| `F` | 在浏览器中搜索原文，或打开原文中的 URL |
+| `T` | 切换思考模式 |
+| `X` | 对话/识图上下文开关 |
+| `P` | 固定窗口；KDE 尝试置顶 |
+| `Enter` / `Shift+Enter` | 对话发送 / 换行 |
+| `Ctrl+Enter` | 应用原文或消息编辑 |
+| `Esc` | 优先停止生成，再取消编辑、收起帮助/设置或移出输入框，最后关闭 |
 
-由于是首次启动，程序将为您呈现配置向导：
-1. 输入您的 **API Key**（支持任何兼容 OpenAI 格式的厂商，如 DeepSeek、OpenAI、月之暗面等）。
-2. 输入您的 **API 地址**（默认为 DeepSeek: `https://api.deepseek.com/chat/completions`）。
-3. 输入您的 **模型名称**（默认为 `deepseek-flash`，也可使用 `deepseek-v4-pro`）。
-4. 可选：输入 **视觉模型名称**（默认为 `deepseek-flash`，用于「识图」截图分析）。
-5. 点击 **保存**。
+输入框中禁用单字母快捷键。模型框支持输入自定义名称，按回车或移开焦点提交。
 
-您的配置将安全地保存在本地 `~/.config/pop-translate/config.json` 中。
+## 配置与兼容
 
-*(当然，您也依然可以使用传统的环境变量方式，在 `.bashrc` 或 `.zshrc` 中导出 `POP_TRANSLATE_API_KEY`、`POP_TRANSLATE_API_URL` 和 `POP_TRANSLATE_MODEL`)*
+默认目录为 `~/.config/pop-translate/`：`config.json` 保存配置，`history.db` 保存缓存。原 GTK 版的配置和数据库可继续读取。配置写入采用原子替换，Unix 下文件权限为 `0600`。
 
-### 5. 设置全局快捷键
+| 环境变量 | 含义 |
+| --- | --- |
+| `POP_TRANSLATE_API_KEY` | API 密钥，优先于配置文件 |
+| `POP_TRANSLATE_API_URL` | 完整的 chat/completions 接口地址 |
+| `POP_TRANSLATE_MODEL` | 文本模型 |
+| `POP_TRANSLATE_VISION_MODEL` | 视觉模型 |
+| `POP_TRANSLATE_CONFIG_DIR` | 替换默认配置/缓存目录 |
+| `POP_TRANSLATE_LOG_LEVEL` | 日志过滤级别，默认 `warn` |
 
-**KDE Plasma:**
-1. 打开 **系统设置** → **快捷键** → **自定义快捷键**。
-2. 点击 **编辑** → **新建** → **全局快捷键** → **命令/URL**。
-3. 命名为 `Pop Translate`。
-4. 触发器：设置您习惯的全局热键（如 `Ctrl+Alt+T`）。
-5. 动作：输入命令 `pop-translate`。
-6. 点击 **应用**。
+也可使用 `--config-dir /path/to/directory` 隔离配置和缓存。排查问题和自动化验证应使用本地模拟接口及假密钥，避免调用真实付费服务。
 
-**其他桌面环境 (GNOME, i3, Sway, Hyprland, etc.):**
-在您的桌面环境或窗口管理器设置中，将可执行命令 `pop-translate` 绑定到您指定的全局快捷键即可。
+默认接口/模型沿用主分支配置：DeepSeek 的 chat/completions 地址及 `deepseek-flash`。模型是否支持图像、思考及具体请求字段，由所连接的服务决定，请按服务商实际能力配置。
 
-> **识图快捷键**：可另外绑定一条全局快捷键到 `pop-translate --vision`（或 `pop-translate -i`），按下后直接框选屏幕区域并发给视觉模型分析，一步到位。也可以在弹窗中切换到 **「识图」** 标签页，点击「截图并分析」。
+### calibre
 
-### 6. 连接 calibre 阅读器
-
-安装脚本会注册 `pop-translate://` URL 处理器，并尝试把 calibre 阅读器的“网络搜索”URL 设置为：
+安装时或手动执行 `pop-translate --register` 注册 `pop-translate://` 处理器。若发现 calibre 阅读器配置，会保留其他字段并备份后设置网络搜索地址为：
 
 ```text
 pop-translate://explain?q={q}
 ```
 
-之后在 calibre 阅读器中选中文本，点击选择浮条里的网络搜索按钮，即可用 Pop Translate 打开解释页。这个路径直接传递选中文本，不依赖全局快捷键、模拟复制或剪贴板读取。
+也可手工在 calibre 阅读器的网络搜索 URL 设置中填写此地址。
 
-如果点击后仍然打开浏览器，请在 calibre 阅读器设置中把“URL to query when searching the internet”手动改成上面的 URL。
+## 开发与验证
 
----
+```sh
+cargo fmt --check
+cargo test --no-default-features       # Rust 后端及本机 HTTP 模拟测试
+cargo test --features ui-tests --lib   # 包含 GPUI 无头交互/布局测试
+cargo run -- --empty
+```
 
-## 🛠️ 配置环境变量选项
+`src/` 内含配置、缓存、API、提示词/业务逻辑、桌面适配、状态机和 GPUI 界面。架构及验证边界见 [实施记录](docs/gpui-implementation.md)。自动化文本输入检查不等于真实 Fcitx5/IBus 候选窗验证；跨桌面截图、置顶和输入法仍需在对应环境实测。尚未进行 GTK 与 GPUI 的性能对照，不作启动速度或内存收益承诺。
 
-如果您希望通过环境变量覆盖默认参数：
+## 许可
 
-| 变量名 | 默认值 | 描述 |
-|----------|---------|-------------|
-| `POP_TRANSLATE_API_KEY` | *(必填)* | OpenAI 兼容的 API 密钥 |
-| `POP_TRANSLATE_API_URL` | `https://api.deepseek.com/chat/completions` | API 终结点地址 |
-| `POP_TRANSLATE_MODEL` | `deepseek-flash` | 调用的模型名称 |
-| `POP_TRANSLATE_VISION_MODEL` | `deepseek-flash` | 识图用的视觉模型名称 |
-
----
-
-## 🎨 主题样式自定义
-
-界面样式完全基于 GTK4 CSS 硬件加速节点实现，核心样式位于 `pop_translate/css.py` 中。默认采用柔和的紫藤/梅子浅色调，并**继承系统 GTK 字体族**；译文、解释和聊天正文使用 16–18px 字号及中等字重，按钮和标签适当加粗，方便阅读。您可以自由修改 `css.py` 中的设计变量，调整背景色、卡片阴影、圆角曲率或配色，以完美融入您的桌面美化（Rice）风格。
-
-界面图标来自 [Material Design Icons](https://pictogrammers.com/library/mdi/)（Apache-2.0），统一存放于 `pop_translate/ui/icons/`，许可说明见同目录 `LICENSE`。
-
----
-
-## 📄 开源许可
-
-本项目基于 **MIT License** 许可协议开源。详情请参阅 `LICENSE` 文件。
+项目使用 [MIT License](LICENSE)。GPUI Kit、GPUI 及其依赖适用各自开源许可；以固定版本的依赖许可为准。仓库内旧 GTK 图标的许可说明保留于原目录。

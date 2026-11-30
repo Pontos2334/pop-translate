@@ -1,0 +1,379 @@
+//! Desktop integration uses argument arrays only; selected text is never shell code.
+use anyhow::{Context, Result, anyhow};
+use std::{
+    path::{Path, PathBuf},
+    process::{Output, Stdio},
+    sync::Arc,
+    time::Duration,
+};
+use tokio::{io::AsyncWriteExt, process::Command};
+
+pub fn is_wayland() -> bool {
+    std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+        || std::env::var("XDG_SESSION_TYPE").is_ok_and(|s| s == "wayland")
+}
+fn exists(p: &str) -> bool {
+    which::which(p).is_ok()
+}
+pub async fn run(
+    program: &str,
+    args: &[&str],
+    input: Option<&str>,
+    seconds: u64,
+) -> Result<Output> {
+    run_env(program, args, input, seconds, None).await
+}
+async fn run_env(
+    program: &str,
+    args: &[&str],
+    input: Option<&str>,
+    seconds: u64,
+    env: Option<(&str, &str)>,
+) -> Result<Output> {
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .kill_on_drop(true)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some((k, v)) = env {
+        cmd.env(k, v);
+    }
+    cmd.stdin(if input.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    });
+    let mut child = cmd.spawn().with_context(|| format!("无法启动 {program}"))?;
+    let operation = async move {
+        if let Some(text) = input {
+            if let Some(mut stdin) = child.stdin.take() {
+                stdin.write_all(text.as_bytes()).await?;
+                stdin.shutdown().await?;
+            }
+        }
+        child.wait_with_output().await
+    };
+    tokio::time::timeout(Duration::from_secs(seconds), operation)
+        .await
+        .context("桌面命令执行超时")?
+        .context("桌面命令执行失败")
+}
+async fn read_command(p: &str, a: &[&str]) -> String {
+    match run(p, a, None, 2).await {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().into(),
+        _ => String::new(),
+    }
+}
+pub async fn get_selection() -> String {
+    let commands: Vec<(&str, Vec<&str>)> = if is_wayland() {
+        vec![
+            ("wl-paste", vec!["--no-newline"]),
+            ("wl-paste", vec!["--primary", "--no-newline"]),
+        ]
+    } else {
+        vec![
+            ("xclip", vec!["-selection", "clipboard", "-o"]),
+            ("xclip", vec!["-selection", "primary", "-o"]),
+        ]
+    };
+    for (p, a) in commands {
+        let text = read_command(p, &a).await;
+        if !text.is_empty() {
+            return text;
+        }
+    }
+    String::new()
+}
+pub async fn copy_text(text: &str) -> Result<()> {
+    if is_wayland() {
+        if let Ok(o) = run("wl-copy", &[], Some(text), 2).await {
+            if o.status.success() {
+                return Ok(());
+            }
+        }
+    }
+    let out = run("xclip", &["-selection", "clipboard"], Some(text), 2)
+        .await
+        .context("复制失败，请安装 wl-clipboard 或 xclip")?;
+    anyhow::ensure!(out.status.success(), "复制到剪贴板失败");
+    Ok(())
+}
+async fn copy_from_kitty() -> bool {
+    let mut addresses = Vec::new();
+    if let Ok(a) = std::env::var("KITTY_LISTEN_ON") {
+        if !a.is_empty() {
+            addresses.push(if a.starts_with("unix:") || a.starts_with("tcp:") {
+                a
+            } else {
+                format!("unix:{a}")
+            });
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{FileTypeExt, MetadataExt};
+        let own_uid = std::env::var_os("HOME")
+            .and_then(|p| std::fs::metadata(p).ok())
+            .map(|m| m.uid());
+        if let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) {
+            for e in entries.flatten() {
+                if e.file_name().to_string_lossy().starts_with("mykitty") {
+                    if let Ok(m) = e.metadata() {
+                        if m.file_type().is_socket() && Some(m.uid()) == own_uid {
+                            addresses.push(format!("unix:{}", e.path().display()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for a in addresses {
+        if let Ok(out) = run("kitty", &["@", "--to", &a, "ls"], None, 1).await {
+            let focused = serde_json::from_slice::<serde_json::Value>(&out.stdout)
+                .ok()
+                .and_then(|v| {
+                    v.as_array()
+                        .map(|a| a.iter().any(|w| w["is_focused"].as_bool() == Some(true)))
+                })
+                .unwrap_or(false);
+            if focused
+                && run(
+                    "kitty",
+                    &[
+                        "@",
+                        "--to",
+                        &a,
+                        "action",
+                        "--match",
+                        "state:focused",
+                        "copy_to_clipboard",
+                    ],
+                    None,
+                    1,
+                )
+                .await
+                .is_ok_and(|o| o.status.success())
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+pub async fn simulate_copy() {
+    if is_wayland() {
+        if copy_from_kitty().await {
+            return;
+        }
+        let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap_or_default();
+        let fallback = if !Path::new(&runtime).join(".ydotool_socket").exists()
+            && std::env::var_os("YDOTOOL_SOCKET").is_none()
+        {
+            Some(("YDOTOOL_SOCKET", "/tmp/.ydotool_socket"))
+        } else {
+            None
+        };
+        let _ = run_env(
+            "ydotool",
+            &["key", "29:1", "110:1", "110:0", "29:0"],
+            None,
+            1,
+            fallback,
+        )
+        .await;
+    } else {
+        let _ = run("xdotool", &["key", "ctrl+Insert"], None, 1).await;
+    }
+    tokio::time::sleep(Duration::from_millis(70)).await;
+}
+
+#[derive(Clone, Debug)]
+pub struct Screenshot {
+    pub path: PathBuf,
+    _directory: Option<Arc<tempfile::TempDir>>,
+}
+impl Screenshot {
+    pub fn existing(path: PathBuf) -> Result<Self> {
+        anyhow::ensure!(path.is_file(), "图片文件不存在");
+        Ok(Self {
+            path,
+            _directory: None,
+        })
+    }
+}
+fn valid_image(p: &Path) -> bool {
+    p.metadata().is_ok_and(|m| m.len() > 0)
+}
+pub async fn capture_screenshot() -> Result<Option<Screenshot>> {
+    let directory = Arc::new(tempfile::tempdir()?);
+    let path = directory.path().join("capture.png");
+    let p = path.to_string_lossy().to_string();
+    let shot = Screenshot {
+        path: path.clone(),
+        _directory: Some(directory),
+    };
+    if is_wayland() && exists("grim") && exists("slurp") {
+        let geometry = run("slurp", &[], None, 120).await?;
+        if !geometry.status.success() {
+            return Ok(None);
+        }
+        let geometry = String::from_utf8_lossy(&geometry.stdout).trim().to_owned();
+        if geometry.is_empty() {
+            return Ok(None);
+        }
+        let o = run("grim", &["-g", &geometry, &p], None, 10).await?;
+        anyhow::ensure!(o.status.success() && valid_image(&path), "区域截图失败");
+        return Ok(Some(shot));
+    }
+    let snipaste = ["Snipaste", "snipaste"].into_iter().find(|p| exists(p));
+    if let Some(exe) = snipaste {
+        let running = run("pgrep", &["-x", exe], None, 1)
+            .await
+            .is_ok_and(|o| o.status.success());
+        if !running {
+            let mut startup = Command::new(exe);
+            startup
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            let _ = startup.spawn();
+            tokio::time::sleep(Duration::from_millis(400)).await;
+        }
+        let mut child = Command::new(exe)
+            .args(["snip", "-o", &p])
+            .kill_on_drop(true)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        for _ in 0..2400 {
+            if valid_image(&path) {
+                return Ok(Some(shot));
+            }
+            if child.try_wait()?.is_some_and(|s| !s.success()) {
+                return Ok(None);
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        return Err(anyhow!("截图超时，请重试"));
+    }
+    for (program, args) in [
+        ("spectacle", vec!["-r", "-b", "-o", &p]),
+        ("gnome-screenshot", vec!["-a", "-f", &p]),
+        ("scrot", vec!["-s", &p]),
+    ] {
+        if exists(program) {
+            let output = run(program, &args, None, 120).await?;
+            return Ok(if output.status.success() && valid_image(&path) {
+                Some(shot)
+            } else {
+                None
+            });
+        }
+    }
+    Err(anyhow!(
+        "未找到截图工具。Wayland 请安装 grim 和 slurp；其他桌面可使用 Snipaste、spectacle、gnome-screenshot 或 scrot"
+    ))
+}
+pub fn search_url(text: &str) -> String {
+    let s = text.trim();
+    if let Ok(u) = url::Url::parse(s) {
+        if matches!(u.scheme(), "http" | "https") && u.host_str().is_some() {
+            return s.into();
+        }
+    }
+    if regex::Regex::new(r"^[A-Za-z0-9.-]+\.[A-Za-z]{2,}([/?#].*)?$")
+        .unwrap()
+        .is_match(s)
+        && !s.contains(' ')
+    {
+        return format!("https://{s}");
+    }
+    let mut u = url::Url::parse("https://www.bing.com/search").unwrap();
+    u.query_pairs_mut().append_pair("q", s);
+    u.into()
+}
+pub async fn open_url(url: &str) -> Result<()> {
+    let out = run("xdg-open", &[url], None, 10).await?;
+    anyhow::ensure!(out.status.success(), "打开链接失败");
+    Ok(())
+}
+pub async fn kde_keep_above(pinned: bool) -> Result<()> {
+    let script = format!(
+        "(function() {{ const windows=workspace.windowList(); for (const w of windows) {{ if(w.pid==={}){{w.keepAbove={};break;}} }} }})();",
+        std::process::id(),
+        pinned
+    );
+    let script_file = tempfile::Builder::new()
+        .prefix("pop_translate_pin_")
+        .suffix(".js")
+        .tempfile()?;
+    std::fs::write(script_file.path(), script)?;
+    let plugin = format!("pop_translate_pin_{}", std::process::id());
+    let call = |method: &str, args: Vec<String>| {
+        let mut v = vec![
+            "call".to_owned(),
+            "--session".into(),
+            "--dest".into(),
+            "org.kde.KWin".into(),
+            "--object-path".into(),
+            "/Scripting".into(),
+            "--method".into(),
+            format!("org.kde.kwin.Scripting.{method}"),
+        ];
+        v.extend(args);
+        v
+    };
+    let args = call(
+        "loadScript",
+        vec![
+            script_file.path().to_string_lossy().into_owned(),
+            plugin.clone(),
+        ],
+    );
+    let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+    let out = run("gdbus", &args, None, 2).await?;
+    anyhow::ensure!(out.status.success(), "当前桌面不支持 KDE 置顶接口");
+    let args = call("start", vec![]);
+    let a = args.iter().map(String::as_str).collect::<Vec<_>>();
+    let out = run("gdbus", &a, None, 2).await?;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let args = call("unloadScript", vec![plugin]);
+    let a = args.iter().map(String::as_str).collect::<Vec<_>>();
+    let _ = run("gdbus", &a, None, 2).await;
+    anyhow::ensure!(out.status.success(), "窗口置顶失败");
+    Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn search_preserves_urls_and_encodes_shell_characters() {
+        assert_eq!(search_url("example.com/path"), "https://example.com/path");
+        assert_eq!(
+            search_url("https://example.com/?a=b"),
+            "https://example.com/?a=b"
+        );
+        assert!(search_url("$(touch /tmp/x)").starts_with("https://www.bing.com/search?q=%24%28"));
+    }
+    #[tokio::test]
+    async fn command_input_and_nonzero_status() {
+        let o = run("cat", &[], Some("你好 $()"), 2).await.unwrap();
+        assert_eq!(String::from_utf8(o.stdout).unwrap(), "你好 $()");
+        assert!(run("/definitely/missing", &[], None, 1).await.is_err());
+    }
+    #[test]
+    fn temporary_screenshot_is_cleaned_after_last_reference() {
+        let d = Arc::new(tempfile::tempdir().unwrap());
+        let p = d.path().join("x.png");
+        std::fs::write(&p, b"x").unwrap();
+        let s = Screenshot {
+            path: p.clone(),
+            _directory: Some(d),
+        };
+        let s2 = s.clone();
+        drop(s);
+        assert!(p.exists());
+        drop(s2);
+        assert!(!p.exists());
+    }
+}
