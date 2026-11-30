@@ -2,7 +2,7 @@
 use anyhow::{Context, Result, anyhow};
 use std::{
     path::{Path, PathBuf},
-    process::{Output, Stdio},
+    process::{ExitStatus, Output, Stdio},
     sync::Arc,
     time::Duration,
 };
@@ -84,18 +84,42 @@ pub async fn get_selection() -> String {
     }
     String::new()
 }
-pub async fn copy_text(text: &str) -> Result<()> {
-    if is_wayland() {
-        if let Ok(o) = run("wl-copy", &[], Some(text), 2).await {
-            if o.status.success() {
-                return Ok(());
-            }
+
+async fn write_clipboard(program: &str, args: &[&str], text: &str) -> Result<ExitStatus> {
+    // Clipboard owners can fork and keep their output descriptors open after
+    // the original command exits. Wait for that command, not for a pipe's EOF.
+    let mut child = Command::new(program)
+        .args(args)
+        .kill_on_drop(true)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .with_context(|| format!("无法启动 {program}"))?;
+    let operation = async {
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(text.as_bytes()).await?;
         }
+        child.wait().await
+    };
+    tokio::time::timeout(Duration::from_secs(2), operation)
+        .await
+        .context("写入剪贴板超时")?
+        .context("剪贴板命令执行失败")
+}
+
+pub async fn copy_text(text: &str) -> Result<()> {
+    if is_wayland()
+        && write_clipboard("wl-copy", &[], text)
+            .await
+            .is_ok_and(|status| status.success())
+    {
+        return Ok(());
     }
-    let out = run("xclip", &["-selection", "clipboard"], Some(text), 2)
+    let status = write_clipboard("xclip", &["-selection", "clipboard"], text)
         .await
         .context("复制失败，请安装 wl-clipboard 或 xclip")?;
-    anyhow::ensure!(out.status.success(), "复制到剪贴板失败");
+    anyhow::ensure!(status.success(), "复制到剪贴板失败");
     Ok(())
 }
 async fn copy_from_kitty() -> bool {
@@ -360,6 +384,25 @@ mod tests {
         let o = run("cat", &[], Some("你好 $()"), 2).await.unwrap();
         assert_eq!(String::from_utf8(o.stdout).unwrap(), "你好 $()");
         assert!(run("/definitely/missing", &[], None, 1).await.is_err());
+    }
+    #[tokio::test]
+    async fn clipboard_write_does_not_wait_for_background_owner() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clipboard");
+        let status = write_clipboard(
+            "sh",
+            &[
+                "-c",
+                "cat > \"$1\" || exit; sleep 3 &",
+                "clipboard-owner",
+                path.to_str().unwrap(),
+            ],
+            "hello $()",
+        )
+        .await
+        .unwrap();
+        assert!(status.success());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "hello $()");
     }
     #[test]
     fn temporary_screenshot_is_cleaned_after_last_reference() {
