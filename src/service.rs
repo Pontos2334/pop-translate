@@ -6,7 +6,7 @@ use crate::{
     prompts::*,
 };
 use anyhow::Result;
-use async_channel::Sender;
+use async_channel::{Receiver, Sender};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
@@ -234,7 +234,41 @@ impl Request {
 pub struct Service {
     pub history: Option<Arc<History>>,
 }
+
+/// A request can run while the UI starts. Its bounded queue retains early
+/// events, and dropping the owner cancels even a request not yet attached to a page.
+pub struct RequestTask {
+    job: tokio::task::JoinHandle<()>,
+    events: Receiver<Event>,
+}
+impl RequestTask {
+    pub fn events(&self) -> Receiver<Event> {
+        self.events.clone()
+    }
+
+    pub fn abort(&self) {
+        self.job.abort();
+    }
+}
+impl Drop for RequestTask {
+    fn drop(&mut self) {
+        self.abort();
+    }
+}
+
 impl Service {
+    pub fn start(
+        &self,
+        config: Config,
+        request: Request,
+        runtime: &tokio::runtime::Handle,
+    ) -> RequestTask {
+        let (tx, events) = async_channel::bounded(128);
+        let service = self.clone();
+        let job = runtime.spawn(async move { service.execute(config, request, tx).await });
+        RequestTask { job, events }
+    }
+
     pub async fn execute(&self, config: Config, request: Request, tx: Sender<Event>) {
         let result = self.execute_inner(&config, &request, &tx).await;
         let event = match result {
@@ -373,5 +407,41 @@ mod tests {
         assert_eq!(rx.recv().await.unwrap(), Event::Cached);
         assert_eq!(rx.recv().await.unwrap(), Event::Delta("cached".into()));
         assert_eq!(rx.recv().await.unwrap(), Event::Done);
+    }
+
+    #[tokio::test]
+    async fn startup_cache_result_survives_late_ui_attachment() {
+        let d = tempfile::tempdir().unwrap();
+        let history = Arc::new(History::open(d.path()).unwrap());
+        history
+            .save("test", "cached", "deepseek-flash", "translate:v2")
+            .unwrap();
+        let task = Service {
+            history: Some(history),
+        }
+        .start(
+            Config {
+                api_url: "http://127.0.0.1:1".into(),
+                ..Config::default()
+            },
+            Request {
+                source: "test".into(),
+                ..Request::default()
+            },
+            &tokio::runtime::Handle::current(),
+        );
+        // Simulate window initialization finishing after the backend request.
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while !task.job.is_finished() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        let events = task.events();
+        assert_eq!(events.recv().await.unwrap(), Event::Cached);
+        assert_eq!(events.recv().await.unwrap(), Event::Delta("cached".into()));
+        assert_eq!(events.recv().await.unwrap(), Event::Done);
+        assert!(events.recv().await.is_err());
     }
 }

@@ -4,7 +4,7 @@ use async_channel::Sender;
 use futures_util::StreamExt;
 use regex::Regex;
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -149,10 +149,15 @@ pub async fn stream(
     timeout: Duration,
     tx: &Sender<Event>,
 ) -> Result<String> {
+    let started = Instant::now();
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .timeout(timeout)
         .build()?;
+    tracing::debug!(
+        elapsed_ms = started.elapsed().as_millis(),
+        "request: HTTP client ready"
+    );
     let mut attempt = 0;
     let mut usage_fallback = false;
     loop {

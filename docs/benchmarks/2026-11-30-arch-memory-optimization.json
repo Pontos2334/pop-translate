@@ -1,0 +1,1036 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-30",
+  "description": "Same Rust app before/after metadata-first GPUI font resolution; both include the request-start fix.",
+  "metadata": {
+    "date": "2026-11-30T18:40:29+0800",
+    "commit": "6a5e2b494224133bbdec6e63bf5273522e8ed8ce",
+    "working_tree_dirty": true,
+    "kernel": "7.3.6-arch1-1",
+    "python": "3.14.10",
+    "cpu": "AMD Ryzen 5 5600 6-Core Processor",
+    "logical_cpus": 12,
+    "ram_mib": 32017.54296875,
+    "niri": {
+      "cli": "26.04 (v26.04-322-g2fbc6f3b-modified)",
+      "compositor": "26.04 (v26.04-322-g2fbc6f3b-modified)"
+    },
+    "binary_bytes": 44087432,
+    "binary_sha256": "8229b95587cf5205c6a622d6a4343ed9e8d24d0e02594554fae44d82697591b2",
+    "output": "/tmp/pop-translate-memory-hk1jc0oc/complete-comparison",
+    "args": {
+      "binary": "/home/boost/Projects/pop-translate/target/release/pop-translate",
+      "python": "/usr/bin/python",
+      "log_level": "pop_translate=debug",
+      "baseline_binary": "/tmp/pop-translate-memory-hk1jc0oc/before-pop-translate",
+      "restore_focus": true,
+      "memory_maps": true,
+      "scenarios": [
+        "chat_idle",
+        "cached_translate",
+        "markdown_stream"
+      ],
+      "rounds": 3,
+      "stream_rounds": 3,
+      "idle_seconds": 3.0,
+      "settle_seconds": 1.0,
+      "chunk_chars": 16,
+      "chunk_interval": 0.03,
+      "output": "/tmp/pop-translate-memory-hk1jc0oc/complete-comparison"
+    },
+    "markdown_chars": 2494,
+    "markdown_utf8_bytes": 4450,
+    "chunks": 156,
+    "cache_hit_asserted_no_http": true,
+    "seed": 20261130,
+    "cpu_percent": "100% = one logical core",
+    "startup": "Popen call to niri WindowOpenedOrChanged event; warm OS/shader cache; not presentation feedback",
+    "cache_policy": "shared isolated HOME/cache; reset and seed SQLite before every launch",
+    "stream_policy": "release identical stream after mapping and resizing; CPU sampled before release through 500 ms after DONE",
+    "baseline_binary_sha256": "140ac827ad60d338c662b9ad7e2b88f0ddf5c22e6b3673014d98076379f714a1"
+  },
+  "dependencies": {
+    "gpui-kit": "0.11.0",
+    "gpui-pre-wgpu": "0.3.14 (local path patch)",
+    "cosmic-text": "0.19.0"
+  },
+  "gpu": "NVIDIA RTX 4060 Ti",
+  "medians": [
+    {
+      "scenario": "chat_idle",
+      "version": "baseline",
+      "rounds": 3,
+      "map_ms": 651.8505630001528,
+      "idle_cpu_pct": 0.0,
+      "memory": {
+        "rss_mib": 254.890625,
+        "pss_mib": 164.859375,
+        "uss_mib": 150.78515625,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "font_mappings": {
+        "paths": 165,
+        "pss_mib": 26.4755859375,
+        "rss_mib": 29.765625
+      }
+    },
+    {
+      "scenario": "chat_idle",
+      "version": "rust",
+      "rounds": 3,
+      "map_ms": 652.2781530002248,
+      "idle_cpu_pct": 0.0,
+      "memory": {
+        "rss_mib": 237.97265625,
+        "pss_mib": 148.1201171875,
+        "uss_mib": 134.140625,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "font_mappings": {
+        "paths": 94,
+        "pss_mib": 10.6767578125,
+        "rss_mib": 13.66796875
+      }
+    },
+    {
+      "scenario": "cached_translate",
+      "version": "baseline",
+      "rounds": 3,
+      "map_ms": 659.4592080000439,
+      "idle_cpu_pct": 0.0,
+      "memory": {
+        "rss_mib": 255.19921875,
+        "pss_mib": 164.7861328125,
+        "uss_mib": 150.2890625,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "font_mappings": {
+        "paths": 165,
+        "pss_mib": 26.8310546875,
+        "rss_mib": 30.484375
+      }
+    },
+    {
+      "scenario": "cached_translate",
+      "version": "rust",
+      "rounds": 3,
+      "map_ms": 652.1197769998253,
+      "idle_cpu_pct": 0.0,
+      "memory": {
+        "rss_mib": 239.74609375,
+        "pss_mib": 149.5693359375,
+        "uss_mib": 135.1953125,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "font_mappings": {
+        "paths": 94,
+        "pss_mib": 11.0966796875,
+        "rss_mib": 14.48828125
+      }
+    },
+    {
+      "scenario": "markdown_stream",
+      "version": "baseline",
+      "rounds": 3,
+      "map_ms": 652.7956030004134,
+      "request_ms": 13.120933999744011,
+      "stream_cpu_ms": 319.99999999999994,
+      "idle_cpu_pct": 0.0,
+      "memory": {
+        "rss_mib": 271.5078125,
+        "pss_mib": 180.3154296875,
+        "uss_mib": 165.07421875,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "font_mappings": {
+        "paths": 201,
+        "pss_mib": 34.5634765625,
+        "rss_mib": 39.03125
+      }
+    },
+    {
+      "scenario": "markdown_stream",
+      "version": "rust",
+      "rounds": 3,
+      "map_ms": 652.25832599981,
+      "request_ms": 12.287445999845659,
+      "stream_cpu_ms": 329.99999999999994,
+      "idle_cpu_pct": 0.0,
+      "memory": {
+        "rss_mib": 250.453125,
+        "pss_mib": 159.40625,
+        "uss_mib": 144.25,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "font_mappings": {
+        "paths": 97,
+        "pss_mib": 13.66796875,
+        "rss_mib": 18.0390625
+      }
+    }
+  ],
+  "memory_improvements": [
+    {
+      "scenario": "chat_idle",
+      "pss_mib_saved": 16.7392578125,
+      "pss_reduction_percent": 10.153658421002747
+    },
+    {
+      "scenario": "cached_translate",
+      "pss_mib_saved": 15.216796875,
+      "pss_reduction_percent": 9.234270272192296
+    },
+    {
+      "scenario": "markdown_stream",
+      "pss_mib_saved": 20.9091796875,
+      "pss_reduction_percent": 11.595890448053812
+    }
+  ],
+  "runs": [
+    {
+      "version": "rust",
+      "scenario": "chat_idle",
+      "round": 1,
+      "map_ms": 652.2781530002248,
+      "pid": 218069,
+      "window_at_map": [
+        680,
+        600
+      ],
+      "idle_cpu_pct": 0.0,
+      "idle_observed_s": 3.0088401290004185,
+      "cpu_since_launch_ms": 630.0,
+      "memory": {
+        "rss_mib": 238.9375,
+        "pss_mib": 149.1728515625,
+        "uss_mib": 135.22265625,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "gpu_clients": [],
+      "lifetime_peak_rss_mib": 238.9375,
+      "http_requests": 0,
+      "window_at_sample": [
+        680,
+        600
+      ],
+      "font_mappings": {
+        "paths": 94,
+        "pss_mib": 10.6767578125,
+        "rss_mib": 13.66796875
+      }
+    },
+    {
+      "version": "baseline",
+      "scenario": "chat_idle",
+      "round": 1,
+      "map_ms": 647.7098710001883,
+      "pid": 218307,
+      "window_at_map": [
+        680,
+        600
+      ],
+      "idle_cpu_pct": 0.0,
+      "idle_observed_s": 3.0090480990002106,
+      "cpu_since_launch_ms": 630.0,
+      "memory": {
+        "rss_mib": 255.50390625,
+        "pss_mib": 165.4541015625,
+        "uss_mib": 151.3515625,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "gpu_clients": [],
+      "lifetime_peak_rss_mib": 255.50390625,
+      "http_requests": 0,
+      "window_at_sample": [
+        680,
+        600
+      ],
+      "font_mappings": {
+        "paths": 165,
+        "pss_mib": 26.701171875,
+        "rss_mib": 30.0234375
+      }
+    },
+    {
+      "version": "rust",
+      "scenario": "chat_idle",
+      "round": 2,
+      "map_ms": 648.4791809998569,
+      "pid": 218553,
+      "window_at_map": [
+        680,
+        600
+      ],
+      "idle_cpu_pct": 0.0,
+      "idle_observed_s": 3.008811515999696,
+      "cpu_since_launch_ms": 630.0,
+      "memory": {
+        "rss_mib": 237.97265625,
+        "pss_mib": 148.1201171875,
+        "uss_mib": 134.140625,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "gpu_clients": [],
+      "lifetime_peak_rss_mib": 237.97265625,
+      "http_requests": 0,
+      "window_at_sample": [
+        680,
+        600
+      ],
+      "font_mappings": {
+        "paths": 94,
+        "pss_mib": 10.638671875,
+        "rss_mib": 13.70703125
+      }
+    },
+    {
+      "version": "baseline",
+      "scenario": "chat_idle",
+      "round": 2,
+      "map_ms": 663.7381770001411,
+      "pid": 218818,
+      "window_at_map": [
+        680,
+        600
+      ],
+      "idle_cpu_pct": 0.0,
+      "idle_observed_s": 3.008688339999935,
+      "cpu_since_launch_ms": 640.0,
+      "memory": {
+        "rss_mib": 254.890625,
+        "pss_mib": 164.859375,
+        "uss_mib": 150.78515625,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "gpu_clients": [],
+      "lifetime_peak_rss_mib": 254.890625,
+      "http_requests": 0,
+      "window_at_sample": [
+        680,
+        600
+      ],
+      "font_mappings": {
+        "paths": 165,
+        "pss_mib": 26.4755859375,
+        "rss_mib": 29.765625
+      }
+    },
+    {
+      "version": "baseline",
+      "scenario": "chat_idle",
+      "round": 3,
+      "map_ms": 651.8505630001528,
+      "pid": 219056,
+      "window_at_map": [
+        680,
+        600
+      ],
+      "idle_cpu_pct": 0.0,
+      "idle_observed_s": 3.0093165299999782,
+      "cpu_since_launch_ms": 630.0,
+      "memory": {
+        "rss_mib": 254.7734375,
+        "pss_mib": 164.7890625,
+        "uss_mib": 150.66796875,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "gpu_clients": [],
+      "lifetime_peak_rss_mib": 254.7734375,
+      "http_requests": 0,
+      "window_at_sample": [
+        680,
+        600
+      ],
+      "font_mappings": {
+        "paths": 165,
+        "pss_mib": 26.373046875,
+        "rss_mib": 29.7109375
+      }
+    },
+    {
+      "version": "rust",
+      "scenario": "chat_idle",
+      "round": 3,
+      "map_ms": 659.0921250003703,
+      "pid": 219313,
+      "window_at_map": [
+        680,
+        600
+      ],
+      "idle_cpu_pct": 0.0,
+      "idle_observed_s": 3.009597266000128,
+      "cpu_since_launch_ms": 640.0,
+      "memory": {
+        "rss_mib": 237.03515625,
+        "pss_mib": 147.2978515625,
+        "uss_mib": 133.34765625,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "gpu_clients": [],
+      "lifetime_peak_rss_mib": 237.03515625,
+      "http_requests": 0,
+      "window_at_sample": [
+        680,
+        600
+      ],
+      "font_mappings": {
+        "paths": 94,
+        "pss_mib": 10.716796875,
+        "rss_mib": 13.64453125
+      }
+    },
+    {
+      "version": "rust",
+      "scenario": "cached_translate",
+      "round": 1,
+      "map_ms": 643.5814169999503,
+      "pid": 220133,
+      "window_at_map": [
+        680,
+        600
+      ],
+      "idle_cpu_pct": 0.0,
+      "idle_observed_s": 3.0088568719997966,
+      "cpu_since_launch_ms": 620.0,
+      "memory": {
+        "rss_mib": 239.74609375,
+        "pss_mib": 149.5693359375,
+        "uss_mib": 135.1953125,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "gpu_clients": [],
+      "lifetime_peak_rss_mib": 239.74609375,
+      "http_requests": 0,
+      "window_at_sample": [
+        680,
+        600
+      ],
+      "font_mappings": {
+        "paths": 94,
+        "pss_mib": 11.0966796875,
+        "rss_mib": 14.48828125
+      }
+    },
+    {
+      "version": "baseline",
+      "scenario": "cached_translate",
+      "round": 1,
+      "map_ms": 659.4592080000439,
+      "pid": 220380,
+      "window_at_map": [
+        680,
+        600
+      ],
+      "idle_cpu_pct": 0.0,
+      "idle_observed_s": 3.0089287739997417,
+      "cpu_since_launch_ms": 640.0,
+      "memory": {
+        "rss_mib": 255.19921875,
+        "pss_mib": 164.7861328125,
+        "uss_mib": 150.2890625,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "gpu_clients": [],
+      "lifetime_peak_rss_mib": 255.19921875,
+      "http_requests": 0,
+      "window_at_sample": [
+        680,
+        600
+      ],
+      "font_mappings": {
+        "paths": 165,
+        "pss_mib": 27.40234375,
+        "rss_mib": 31.14453125
+      }
+    },
+    {
+      "version": "rust",
+      "scenario": "cached_translate",
+      "round": 2,
+      "map_ms": 652.1197769998253,
+      "pid": 220619,
+      "window_at_map": [
+        680,
+        600
+      ],
+      "idle_cpu_pct": 0.0,
+      "idle_observed_s": 3.0085952730000827,
+      "cpu_since_launch_ms": 630.0,
+      "memory": {
+        "rss_mib": 239.61328125,
+        "pss_mib": 149.419921875,
+        "uss_mib": 135.05078125,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "gpu_clients": [],
+      "lifetime_peak_rss_mib": 239.61328125,
+      "http_requests": 0,
+      "window_at_sample": [
+        680,
+        600
+      ],
+      "font_mappings": {
+        "paths": 94,
+        "pss_mib": 11.0078125,
+        "rss_mib": 14.37890625
+      }
+    },
+    {
+      "version": "baseline",
+      "scenario": "cached_translate",
+      "round": 2,
+      "map_ms": 663.8856119998309,
+      "pid": 220870,
+      "window_at_map": [
+        680,
+        600
+      ],
+      "idle_cpu_pct": 0.0,
+      "idle_observed_s": 3.0101675070000056,
+      "cpu_since_launch_ms": 640.0,
+      "memory": {
+        "rss_mib": 255.828125,
+        "pss_mib": 165.3896484375,
+        "uss_mib": 150.87890625,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "gpu_clients": [],
+      "lifetime_peak_rss_mib": 255.828125,
+      "http_requests": 0,
+      "window_at_sample": [
+        680,
+        600
+      ],
+      "font_mappings": {
+        "paths": 165,
+        "pss_mib": 26.8310546875,
+        "rss_mib": 30.484375
+      }
+    },
+    {
+      "version": "baseline",
+      "scenario": "cached_translate",
+      "round": 3,
+      "map_ms": 652.3973570001544,
+      "pid": 221125,
+      "window_at_map": [
+        680,
+        600
+      ],
+      "idle_cpu_pct": 0.0,
+      "idle_observed_s": 3.0089062410002043,
+      "cpu_since_launch_ms": 630.0,
+      "memory": {
+        "rss_mib": 254.9453125,
+        "pss_mib": 164.5234375,
+        "uss_mib": 149.9921875,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "gpu_clients": [],
+      "lifetime_peak_rss_mib": 254.9453125,
+      "http_requests": 0,
+      "window_at_sample": [
+        680,
+        600
+      ],
+      "font_mappings": {
+        "paths": 165,
+        "pss_mib": 26.736328125,
+        "rss_mib": 30.38671875
+      }
+    },
+    {
+      "version": "rust",
+      "scenario": "cached_translate",
+      "round": 3,
+      "map_ms": 662.0474530000138,
+      "pid": 221363,
+      "window_at_map": [
+        680,
+        600
+      ],
+      "idle_cpu_pct": 0.0,
+      "idle_observed_s": 3.0095900790001906,
+      "cpu_since_launch_ms": 630.0,
+      "memory": {
+        "rss_mib": 240.17578125,
+        "pss_mib": 149.8330078125,
+        "uss_mib": 135.3828125,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "gpu_clients": [],
+      "lifetime_peak_rss_mib": 240.17578125,
+      "http_requests": 0,
+      "window_at_sample": [
+        680,
+        600
+      ],
+      "font_mappings": {
+        "paths": 94,
+        "pss_mib": 11.4033203125,
+        "rss_mib": 14.96484375
+      }
+    },
+    {
+      "version": "rust",
+      "scenario": "markdown_stream",
+      "round": 1,
+      "map_ms": 695.9970030002296,
+      "pid": 222830,
+      "window_at_map": [
+        680,
+        600
+      ],
+      "request_ms": 13.181437000184815,
+      "stream_cpu_ms": 340.00000000000006,
+      "stream_observed_s": 5.1863617260000865,
+      "stream_cpu_pct": 6.5556553507543445,
+      "observed_stream_peak_rss_mib": 250.2890625,
+      "observed_stream_peak_pss_mib": 159.2509765625,
+      "server_stream_ms": 4680.092486999911,
+      "idle_cpu_pct": 0.0,
+      "idle_observed_s": 3.0100807949997943,
+      "cpu_since_launch_ms": 1020.0,
+      "memory": {
+        "rss_mib": 250.81640625,
+        "pss_mib": 159.74609375,
+        "uss_mib": 144.88671875,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "gpu_clients": [],
+      "lifetime_peak_rss_mib": 250.81640625,
+      "http_requests": 1,
+      "verified_complete_response": true,
+      "window_at_sample": [
+        680,
+        600
+      ],
+      "font_mappings": {
+        "paths": 97,
+        "pss_mib": 13.66796875,
+        "rss_mib": 18.0
+      }
+    },
+    {
+      "version": "baseline",
+      "scenario": "markdown_stream",
+      "round": 1,
+      "map_ms": 688.5668709996935,
+      "pid": 223743,
+      "window_at_map": [
+        680,
+        600
+      ],
+      "request_ms": 13.120933999744011,
+      "stream_cpu_ms": 320.00000000000006,
+      "stream_observed_s": 5.187113062000208,
+      "stream_cpu_pct": 6.169134857388371,
+      "observed_stream_peak_rss_mib": 270.99609375,
+      "observed_stream_peak_pss_mib": 179.84375,
+      "server_stream_ms": 4680.084507999709,
+      "idle_cpu_pct": 0.0,
+      "idle_observed_s": 3.0094595440000376,
+      "cpu_since_launch_ms": 990.0,
+      "memory": {
+        "rss_mib": 271.09375,
+        "pss_mib": 179.91015625,
+        "uss_mib": 164.734375,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "gpu_clients": [],
+      "lifetime_peak_rss_mib": 271.09375,
+      "http_requests": 1,
+      "verified_complete_response": true,
+      "window_at_sample": [
+        680,
+        600
+      ],
+      "font_mappings": {
+        "paths": 201,
+        "pss_mib": 34.5634765625,
+        "rss_mib": 39.03125
+      }
+    },
+    {
+      "version": "rust",
+      "scenario": "markdown_stream",
+      "round": 2,
+      "map_ms": 652.25832599981,
+      "pid": 224197,
+      "window_at_map": [
+        680,
+        600
+      ],
+      "request_ms": 12.287445999845659,
+      "stream_cpu_ms": 319.99999999999994,
+      "stream_observed_s": 5.18643695100036,
+      "stream_cpu_pct": 6.169939074228568,
+      "observed_stream_peak_rss_mib": 250.09375,
+      "observed_stream_peak_pss_mib": 159.189453125,
+      "server_stream_ms": 4680.088040000101,
+      "idle_cpu_pct": 0.0,
+      "idle_observed_s": 3.0090892970001732,
+      "cpu_since_launch_ms": 950.0,
+      "memory": {
+        "rss_mib": 250.18359375,
+        "pss_mib": 159.248046875,
+        "uss_mib": 144.1328125,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "gpu_clients": [],
+      "lifetime_peak_rss_mib": 250.18359375,
+      "http_requests": 1,
+      "verified_complete_response": true,
+      "window_at_sample": [
+        680,
+        600
+      ],
+      "font_mappings": {
+        "paths": 97,
+        "pss_mib": 13.666015625,
+        "rss_mib": 18.0390625
+      }
+    },
+    {
+      "version": "baseline",
+      "scenario": "markdown_stream",
+      "round": 2,
+      "map_ms": 652.730741999676,
+      "pid": 224630,
+      "window_at_map": [
+        680,
+        600
+      ],
+      "request_ms": 11.717425999904663,
+      "stream_cpu_ms": 309.99999999999994,
+      "stream_observed_s": 5.1859886849997565,
+      "stream_cpu_pct": 5.9776451286263175,
+      "observed_stream_peak_rss_mib": 272.2109375,
+      "observed_stream_peak_pss_mib": 181.224609375,
+      "server_stream_ms": 4680.085180000333,
+      "idle_cpu_pct": 0.0,
+      "idle_observed_s": 3.009440713999993,
+      "cpu_since_launch_ms": 950.0,
+      "memory": {
+        "rss_mib": 272.3046875,
+        "pss_mib": 181.287109375,
+        "uss_mib": 166.12890625,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "gpu_clients": [],
+      "lifetime_peak_rss_mib": 272.3046875,
+      "http_requests": 1,
+      "verified_complete_response": true,
+      "window_at_sample": [
+        680,
+        600
+      ],
+      "font_mappings": {
+        "paths": 201,
+        "pss_mib": 35.4560546875,
+        "rss_mib": 39.83203125
+      }
+    },
+    {
+      "version": "baseline",
+      "scenario": "markdown_stream",
+      "round": 3,
+      "map_ms": 652.7956030004134,
+      "pid": 225040,
+      "window_at_map": [
+        680,
+        600
+      ],
+      "request_ms": 14.053605000299285,
+      "stream_cpu_ms": 319.99999999999994,
+      "stream_observed_s": 5.186800994999885,
+      "stream_cpu_pct": 6.16950602709613,
+      "observed_stream_peak_rss_mib": 271.40625,
+      "observed_stream_peak_pss_mib": 180.2451171875,
+      "server_stream_ms": 4680.082043000311,
+      "idle_cpu_pct": 0.0,
+      "idle_observed_s": 3.009404158000052,
+      "cpu_since_launch_ms": 960.0,
+      "memory": {
+        "rss_mib": 271.5078125,
+        "pss_mib": 180.3154296875,
+        "uss_mib": 165.07421875,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "gpu_clients": [],
+      "lifetime_peak_rss_mib": 271.5078125,
+      "http_requests": 1,
+      "verified_complete_response": true,
+      "window_at_sample": [
+        680,
+        600
+      ],
+      "font_mappings": {
+        "paths": 201,
+        "pss_mib": 34.4423828125,
+        "rss_mib": 38.97265625
+      }
+    },
+    {
+      "version": "rust",
+      "scenario": "markdown_stream",
+      "round": 3,
+      "map_ms": 642.8240549998918,
+      "pid": 225471,
+      "window_at_map": [
+        680,
+        600
+      ],
+      "request_ms": 11.765354000090156,
+      "stream_cpu_ms": 329.99999999999994,
+      "stream_observed_s": 5.186467784999877,
+      "stream_cpu_pct": 6.362711843201158,
+      "observed_stream_peak_rss_mib": 250.34765625,
+      "observed_stream_peak_pss_mib": 159.3349609375,
+      "server_stream_ms": 4680.039482999746,
+      "idle_cpu_pct": 0.0,
+      "idle_observed_s": 3.0102020690001154,
+      "cpu_since_launch_ms": 960.0,
+      "memory": {
+        "rss_mib": 250.453125,
+        "pss_mib": 159.40625,
+        "uss_mib": 144.25,
+        "threads": 29.0,
+        "processes": 1.0
+      },
+      "gpu_clients": [],
+      "lifetime_peak_rss_mib": 250.453125,
+      "http_requests": 1,
+      "verified_complete_response": true,
+      "window_at_sample": [
+        680,
+        600
+      ],
+      "font_mappings": {
+        "paths": 97,
+        "pss_mib": 13.8095703125,
+        "rss_mib": 18.12109375
+      }
+    }
+  ],
+  "validation": {
+    "library_and_ui_tests_passed": 49,
+    "http_integration_tests_passed": 7,
+    "font_regression_tests_passed": 4,
+    "no_default_features_unit_tests_passed": 31,
+    "no_default_features_http_tests_passed": 7,
+    "no_default_features_tests_overlap": true,
+    "release_build_passed": true,
+    "crate_library_check_passed": true,
+    "successful_measured_launches": 18
+  },
+  "interrupted_batch": {
+    "artifact_directory": "/tmp/pop-translate-memory-hk1jc0oc/comparison",
+    "included_in_medians": false,
+    "completed_measurements": 5,
+    "error": "psutil.ZombieProcess while reading mappings in the sixth measurement",
+    "panic_logged": false,
+    "coredump_found": false,
+    "exit_reason": "Not established; preserved for investigation. Complete rerun passed after an additional post-mount focus restoration and exit-code diagnostics.",
+    "runs": [
+      {
+        "version": "rust",
+        "scenario": "chat_idle",
+        "round": 1,
+        "map_ms": 723.8731490001555,
+        "pid": 206053,
+        "window_at_map": [
+          680,
+          600
+        ],
+        "idle_cpu_pct": 0.9963375462083304,
+        "idle_observed_s": 3.011027749999812,
+        "cpu_since_launch_ms": 730.0,
+        "memory": {
+          "rss_mib": 238.8828125,
+          "pss_mib": 149.0126953125,
+          "uss_mib": 135.30078125,
+          "threads": 29.0,
+          "processes": 1.0
+        },
+        "gpu_clients": [],
+        "lifetime_peak_rss_mib": 238.89453125,
+        "http_requests": 0,
+        "window_at_sample": [
+          680,
+          600
+        ],
+        "font_mappings": {
+          "paths": 94,
+          "pss_mib": 11.0947265625,
+          "rss_mib": 14.07421875
+        }
+      },
+      {
+        "version": "baseline",
+        "scenario": "chat_idle",
+        "round": 1,
+        "map_ms": 709.2145480000909,
+        "pid": 206381,
+        "window_at_map": [
+          680,
+          600
+        ],
+        "idle_cpu_pct": 0.0,
+        "idle_observed_s": 3.011593769999763,
+        "cpu_since_launch_ms": 679.9999999999999,
+        "memory": {
+          "rss_mib": 253.42578125,
+          "pss_mib": 163.13671875,
+          "uss_mib": 149.2421875,
+          "threads": 29.0,
+          "processes": 1.0
+        },
+        "gpu_clients": [],
+        "lifetime_peak_rss_mib": 253.42578125,
+        "http_requests": 0,
+        "window_at_sample": [
+          680,
+          600
+        ],
+        "font_mappings": {
+          "paths": 165,
+          "pss_mib": 26.751953125,
+          "rss_mib": 30.125
+        }
+      },
+      {
+        "version": "rust",
+        "scenario": "chat_idle",
+        "round": 2,
+        "map_ms": 840.1513839999097,
+        "pid": 206638,
+        "window_at_map": [
+          680,
+          600
+        ],
+        "idle_cpu_pct": 0.0,
+        "idle_observed_s": 3.010008595000272,
+        "cpu_since_launch_ms": 800.0,
+        "memory": {
+          "rss_mib": 237.94921875,
+          "pss_mib": 147.9951171875,
+          "uss_mib": 134.27734375,
+          "threads": 29.0,
+          "processes": 1.0
+        },
+        "gpu_clients": [],
+        "lifetime_peak_rss_mib": 237.94921875,
+        "http_requests": 0,
+        "window_at_sample": [
+          680,
+          600
+        ],
+        "font_mappings": {
+          "paths": 94,
+          "pss_mib": 10.529296875,
+          "rss_mib": 13.5234375
+        }
+      },
+      {
+        "version": "baseline",
+        "scenario": "chat_idle",
+        "round": 2,
+        "map_ms": 746.8457039999521,
+        "pid": 207160,
+        "window_at_map": [
+          680,
+          600
+        ],
+        "idle_cpu_pct": 1.328404275542071,
+        "idle_observed_s": 3.0111315310000464,
+        "cpu_since_launch_ms": 760.0,
+        "memory": {
+          "rss_mib": 255.189453125,
+          "pss_mib": 167.73779296875,
+          "uss_mib": 153.703125,
+          "threads": 29.0,
+          "processes": 1.0
+        },
+        "gpu_clients": [],
+        "lifetime_peak_rss_mib": 255.2109375,
+        "http_requests": 0,
+        "window_at_sample": [
+          680,
+          600
+        ],
+        "font_mappings": {
+          "paths": 165,
+          "pss_mib": 27.53125,
+          "rss_mib": 29.73046875
+        }
+      },
+      {
+        "version": "baseline",
+        "scenario": "chat_idle",
+        "round": 3,
+        "map_ms": 778.8848129998769,
+        "pid": 207711,
+        "window_at_map": [
+          680,
+          600
+        ],
+        "idle_cpu_pct": 0.33227098181958215,
+        "idle_observed_s": 3.0095917329999793,
+        "cpu_since_launch_ms": 770.0,
+        "memory": {
+          "rss_mib": 255.26953125,
+          "pss_mib": 164.9541015625,
+          "uss_mib": 151.08203125,
+          "threads": 29.0,
+          "processes": 1.0
+        },
+        "gpu_clients": [],
+        "lifetime_peak_rss_mib": 255.26953125,
+        "http_requests": 0,
+        "window_at_sample": [
+          680,
+          600
+        ],
+        "font_mappings": {
+          "paths": 165,
+          "pss_mib": 26.6796875,
+          "rss_mib": 30.015625
+        }
+      }
+    ]
+  },
+  "notes": [
+    "System font, font database, Unicode fallback, graphics backend and UI theme unchanged.",
+    "Font fixtures total 7216 bytes and are test-only, not embedded in the application.",
+    "Memory values use per-run idle-sample medians followed by medians across three runs.",
+    "Font mapping totals are read after the memory sampling, not at the exact same moment.",
+    "Each scenario/version warmed once; same 680x600 window; localhost fake API with isolated HOME/config/cache.",
+    "Focus restored immediately after map and again after approximately 100 ms for both binaries.",
+    "Warm-cache desktop measurements, not cold start, long-term leakage or real-provider first-token latency."
+  ],
+  "raw_artifact_directory": "/tmp/pop-translate-memory-hk1jc0oc"
+}

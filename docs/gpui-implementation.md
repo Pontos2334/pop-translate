@@ -35,6 +35,8 @@
 
 固定 `gpui-kit = 0.11.0`，与其内部 `gpui-pre 0.3.14` 系列配套，提交 `Cargo.lock`。升级时应整体验证，不混用不同快照的 GPUI 类型。主题修改通过 `Theme::update` 同步组件渲染 token；页头图标随二进制嵌入。
 
+内存优化在 `vendor/gpui-pre-wgpu` 保留同版本依赖，通过 `[patch.crates-io]` 将字体族的预加载改为元数据匹配后按需加载；系统字体和完整回退数据库不变。补丁来源与维护边界见该目录的 `README.pop-translate.md`，实测见 [内存优化记录](memory-optimization.md)。新增字体测试使用约 7 KiB 的原创夹具，不随正式应用嵌入，可运行 `cargo test --features ui-tests --test font_loading --locked`。
+
 ## 验证记录
 
 本机：Fedora、niri + Wayland，Rust/Cargo 1.100.0。图形链接依赖包含 `libxkbcommon-x11-devel`。开发和测试构建关闭调试信息；release 启用 thin LTO 和 strip。

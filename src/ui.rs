@@ -4,7 +4,7 @@ use crate::{
     config::Config,
     desktop::{self, Screenshot},
     history::History,
-    service::{Request, Service},
+    service::{Request, RequestTask, Service},
     state::{Entry, PageState},
 };
 use gpui_kit::assets::IconName;
@@ -48,7 +48,7 @@ struct Page {
     reason: Entity<TextViewState>,
     rows: Vec<RenderEntry>,
     scroll: ScrollHandle,
-    job: Option<tokio::task::JoinHandle<()>>,
+    job: Option<RequestTask>,
     receive: Option<Task<()>>,
     reason_expanded: bool,
 }
@@ -146,6 +146,7 @@ impl PopTranslate {
         source: String,
         tab: Tab,
         screenshot: Option<Screenshot>,
+        initial_request: Option<(Request, RequestTask)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -343,7 +344,9 @@ impl PopTranslate {
         cx.defer_in(window, |this, window, cx| {
             if !this.show_settings {
                 this.focus_page(window, cx);
-                if this.tab == Tab::Vision && this.screenshot.is_some() {
+                if let Some((request, task)) = initial_request {
+                    this.start_request_with_task(request, Some(task), cx);
+                } else if this.tab == Tab::Vision && this.screenshot.is_some() {
                     this.analyze_vision(cx);
                 } else {
                     this.ensure_result(cx);
@@ -462,6 +465,14 @@ impl PopTranslate {
         }
     }
     fn start_request(&mut self, r: Request, cx: &mut Context<Self>) {
+        self.start_request_with_task(r, None, cx);
+    }
+    fn start_request_with_task(
+        &mut self,
+        r: Request,
+        task: Option<RequestTask>,
+        cx: &mut Context<Self>,
+    ) {
         self.touch();
         let i = index(r.tab);
         let conversation = i >= 2;
@@ -474,12 +485,10 @@ impl PopTranslate {
         // A user-initiated send/replay starts at its new reply. Later chunks
         // preserve an upward scroll instead of forcing the reader back down.
         self.pages[i].scroll.scroll_to_bottom();
-        let (tx, rx) = async_channel::bounded(128);
-        let service = self.service.clone();
-        let config = self.config.clone();
-        self.pages[i].job = Some(self.runtime.spawn(async move {
-            service.execute(config, r, tx).await;
-        }));
+        let task =
+            task.unwrap_or_else(|| self.service.start(self.config.clone(), r, &self.runtime));
+        let rx = task.events();
+        self.pages[i].job = Some(task);
         self.pages[i].receive = Some(cx.spawn(async move |weak, cx| {
             while let Ok(event) = rx.recv().await {
                 let terminal = matches!(event, Event::Done | Event::Error(_));
@@ -1843,6 +1852,7 @@ pub fn run(
     tab: Tab,
     screenshot: Option<Screenshot>,
 ) -> anyhow::Result<()> {
+    let startup = Instant::now();
     let history = match History::open(&directory) {
         Ok(h) => Some(Arc::new(h)),
         Err(e) => {
@@ -1854,6 +1864,28 @@ pub fn run(
         }
     };
     let service = Service { history };
+    // Translation and explanation already have all their inputs. Start them
+    // before font discovery and GPU/window initialization, retaining early
+    // events for the page instead of sending a duplicate request after mounting.
+    let initial_request = if config.has_api_key()
+        && !source.trim().is_empty()
+        && matches!(tab, Tab::Translate | Tab::Explain)
+    {
+        let request = Request {
+            tab,
+            source: source.clone(),
+            model: config.model.clone(),
+            ..Request::default()
+        };
+        let task = service.start(config.clone(), request.clone(), &runtime);
+        Some((request, task))
+    } else {
+        None
+    };
+    tracing::debug!(
+        elapsed_ms = startup.elapsed().as_millis(),
+        "startup: backend ready"
+    );
     let system_font = runtime
         .block_on(desktop::run(
             "fc-match",
@@ -1872,52 +1904,76 @@ pub fn run(
                 .to_owned()
         })
         .filter(|font| !font.is_empty());
+    tracing::debug!(
+        elapsed_ms = startup.elapsed().as_millis(),
+        "startup: system font resolved"
+    );
     let startup_error = std::rc::Rc::new(std::cell::RefCell::new(None));
     let error_for_app = startup_error.clone();
-    gpui_kit::application()
-        .with_assets(gpui_kit::assets::AllAssets)
-        .run(move |cx| {
-            gpui_kit::init(cx);
-            Theme::change(ThemeMode::Light, None, cx);
-            Theme::update(cx, |theme| {
-                theme.font_size = px(15.);
-                if let Some(font) = &system_font {
-                    theme.font_family = font.clone().into();
-                }
-                theme.radius = px(8.);
-                theme.colors.primary = rgb(ACCENT).into();
-                theme.colors.primary_foreground = rgb(0xffffff).into();
-                theme.colors.button_primary = rgb(ACCENT).into();
-                theme.colors.button_primary_foreground = rgb(0xffffff).into();
-                theme.colors.button_primary_hover = rgb(0x5c3e80).into();
-                theme.colors.button_primary_active = rgb(0x4e346d).into();
-                theme.colors.accent = rgb(0xeee7f5).into();
-                theme.colors.accent_foreground = rgb(ACCENT).into();
-                theme.colors.ring = rgb(0xc1b6ce).into();
-            });
-            let bounds = Bounds::centered(None, size(px(680.), px(600.)), cx);
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(400.), px(300.))),
-                app_id: Some("com.translate.popup".into()),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("Pop Translate".into()),
-                    appears_transparent: true,
-                    ..Default::default()
-                }),
-                ..Default::default()
-            };
-            if let Err(e) = gpui_kit::open_window(options, cx, move |window, cx| {
-                cx.new(|cx| {
-                    PopTranslate::new(
-                        config, directory, service, runtime, source, tab, screenshot, window, cx,
-                    )
-                })
-            }) {
-                *error_for_app.borrow_mut() = Some(format!("创建窗口失败：{e}"));
-                cx.quit();
+    let application = gpui_kit::application().with_assets(gpui_kit::assets::AllAssets);
+    tracing::debug!(
+        elapsed_ms = startup.elapsed().as_millis(),
+        "startup: platform initialized"
+    );
+    application.run(move |cx| {
+        gpui_kit::init(cx);
+        tracing::debug!(
+            elapsed_ms = startup.elapsed().as_millis(),
+            "startup: components initialized"
+        );
+        Theme::change(ThemeMode::Light, None, cx);
+        Theme::update(cx, |theme| {
+            theme.font_size = px(15.);
+            if let Some(font) = &system_font {
+                theme.font_family = font.clone().into();
             }
+            theme.radius = px(8.);
+            theme.colors.primary = rgb(ACCENT).into();
+            theme.colors.primary_foreground = rgb(0xffffff).into();
+            theme.colors.button_primary = rgb(ACCENT).into();
+            theme.colors.button_primary_foreground = rgb(0xffffff).into();
+            theme.colors.button_primary_hover = rgb(0x5c3e80).into();
+            theme.colors.button_primary_active = rgb(0x4e346d).into();
+            theme.colors.accent = rgb(0xeee7f5).into();
+            theme.colors.accent_foreground = rgb(ACCENT).into();
+            theme.colors.ring = rgb(0xc1b6ce).into();
         });
+        let bounds = Bounds::centered(None, size(px(680.), px(600.)), cx);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(px(400.), px(300.))),
+            app_id: Some("com.translate.popup".into()),
+            titlebar: Some(TitlebarOptions {
+                title: Some("Pop Translate".into()),
+                appears_transparent: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        if let Err(e) = gpui_kit::open_window(options, cx, move |window, cx| {
+            cx.new(|cx| {
+                PopTranslate::new(
+                    config,
+                    directory,
+                    service,
+                    runtime,
+                    source,
+                    tab,
+                    screenshot,
+                    initial_request,
+                    window,
+                    cx,
+                )
+            })
+        }) {
+            *error_for_app.borrow_mut() = Some(format!("创建窗口失败：{e}"));
+            cx.quit();
+        }
+        tracing::debug!(
+            elapsed_ms = startup.elapsed().as_millis(),
+            "startup: window constructed"
+        );
+    });
     if let Some(error) = startup_error.borrow_mut().take() {
         anyhow::bail!(error);
     }
@@ -1967,6 +2023,7 @@ mod tests {
                     handle,
                     String::new(),
                     Tab::Translate,
+                    None,
                     None,
                     window,
                     cx,

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Compare the native Rust and legacy GTK apps on a running niri session.
+"""Compare Rust/GTK apps or two native builds on a running niri session.
 
-Requires Python 3 + psutil, the legacy GTK dependencies, niri IPC, and an
-already-built release binary. Uses temporary HOME/config/cache directories and
-an HTTP server bound to loopback; never reads the user's app configuration.
+Requires Python 3 + psutil, niri IPC, an already-built release binary, and the
+legacy GTK dependencies unless --baseline-binary is used. Uses temporary
+HOME/config/cache directories and an HTTP server bound to loopback; never reads
+the user's app configuration.
 Results are written outside the repository unless --output is specified.
 """
 
@@ -173,6 +174,26 @@ def main():
     )
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument(
+        "--log-level",
+        default="error",
+        help="app logging filter; pop_translate=debug includes startup phase timings",
+    )
+    parser.add_argument(
+        "--baseline-binary",
+        type=Path,
+        help="compare an earlier native binary instead of the legacy Python app",
+    )
+    parser.add_argument(
+        "--restore-focus",
+        action="store_true",
+        help="restore the original window focus after each mapping, for both versions",
+    )
+    parser.add_argument(
+        "--memory-maps",
+        action="store_true",
+        help="record grouped /proc memory mappings after the idle measurements",
+    )
+    parser.add_argument(
         "--scenarios",
         nargs="+",
         choices=("chat_idle", "cached_translate", "markdown_stream"),
@@ -188,6 +209,9 @@ def main():
     args = parser.parse_args()
     if not args.binary.is_file():
         parser.error("build the release binary first: cargo build --release --locked")
+    if args.baseline_binary is not None and not args.baseline_binary.is_file():
+        parser.error("baseline binary does not exist")
+    baseline_version = "baseline" if args.baseline_binary is not None else "python"
     if (
         min(args.rounds, args.stream_rounds) < 1
         or args.idle_seconds <= 0
@@ -273,7 +297,7 @@ def main():
         XDG_CACHE_HOME=str(home / ".cache"),
         XDG_DATA_HOME=str(home / ".local/share"),
         PYTHONPATH=str(REPO),
-        POP_TRANSLATE_LOG_LEVEL="error",
+        POP_TRANSLATE_LOG_LEVEL=args.log_level,
         NO_PROXY="127.0.0.1,localhost",
         no_proxy="127.0.0.1,localhost",
     )
@@ -302,11 +326,12 @@ def main():
             "cached_translate": "translate",
             "markdown_stream": "explain",
         }[scenario]
-        cmd = (
-            [str(args.binary.resolve())]
-            if version == "rust"
-            else [args.python, "-m", "pop_translate"]
-        )
+        if version == "rust":
+            cmd = [str(args.binary.resolve())]
+        elif args.baseline_binary is not None:
+            cmd = [str(args.baseline_binary.resolve())]
+        else:
+            cmd = [args.python, "-m", "pop_translate"]
         cmd += ["--text", SOURCE, "--tab", tab]
         prefix = f"{'warmup-' if warmup else ''}{scenario}-{number:02d}-{version}"
         with (root / f"{prefix}.log").open("w") as log:
@@ -319,6 +344,8 @@ def main():
             proc = psutil.Process(active.pid)
             try:
                 mapped_at, window = windows.wait(active)
+                if args.restore_focus and original_focus:
+                    action("focus-window", original_focus["id"])
                 result = {
                     "version": version,
                     "scenario": scenario,
@@ -330,6 +357,11 @@ def main():
                 # Standardize resource samples to the same logical size after mapping.
                 action("set-window-width", window["id"], "680")
                 action("set-window-height", window["id"], "600")
+                if args.restore_focus and original_focus:
+                    # Mounting can issue a focus request after the first mapping
+                    # event. Restore again after that initial frame settles.
+                    wait_until(mapped_at + 0.1)
+                    action("focus-window", original_focus["id"])
                 if scenario == "markdown_stream":
                     deadline = time.perf_counter() + 15
                     while time.perf_counter() < deadline:
@@ -388,6 +420,10 @@ def main():
                     },
                     gpu_clients=gpu_memory(proc.pid),
                 )
+                if args.memory_maps:
+                    result["memory_maps"] = [
+                        mapping._asdict() for mapping in proc.memory_maps(grouped=True)
+                    ]
                 status = Path(f"/proc/{proc.pid}/status").read_text()
                 result["lifetime_peak_rss_mib"] = next(
                     float(line.split()[1]) / 1024
@@ -426,6 +462,13 @@ def main():
                 if active.returncode != 0:
                     raise RuntimeError(f"app exited with {active.returncode}")
                 return result
+            except Exception as error:
+                returncode = active.poll()
+                if returncode is not None:
+                    raise RuntimeError(
+                        f"{prefix}: application exited with {returncode} during measurement"
+                    ) from error
+                raise
             finally:
                 if active.poll() is None:
                     os.killpg(active.pid, signal.SIGTERM)
@@ -453,6 +496,11 @@ def main():
         "commit": subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=REPO, text=True
         ).strip(),
+        "working_tree_dirty": bool(
+            subprocess.check_output(
+                ["git", "status", "--porcelain"], cwd=REPO, text=True
+            ).strip()
+        ),
         "kernel": platform.release(),
         "python": platform.python_version(),
         "cpu": cpu_model,
@@ -475,19 +523,23 @@ def main():
         "cache_policy": "shared isolated HOME/cache; reset and seed SQLite before every launch",
         "stream_policy": "release identical stream after mapping and resizing; CPU sampled before release through 500 ms after DONE",
     }
+    if args.baseline_binary is not None:
+        metadata["baseline_binary_sha256"] = hashlib.sha256(
+            args.baseline_binary.read_bytes()
+        ).hexdigest()
     try:
         print(
             json.dumps({"output": str(root), "metadata": metadata}, ensure_ascii=False),
             flush=True,
         )
         for scenario in args.scenarios:
-            for version in ("python", "rust"):
+            for version in (baseline_version, "rust"):
                 run(version, scenario, 0, warmup=True)
                 print(f"warmup {scenario} {version}: OK", flush=True)
             count = args.stream_rounds if scenario == "markdown_stream" else args.rounds
             rng = random.Random(20261130)
             for number in range(1, count + 1):
-                order = ["python", "rust"]
+                order = [baseline_version, "rust"]
                 rng.shuffle(order)
                 for version in order:
                     result = run(version, scenario, number)

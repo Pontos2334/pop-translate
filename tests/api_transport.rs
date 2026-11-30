@@ -114,6 +114,103 @@ async fn abort_drops_the_active_http_connection() {
 }
 
 #[tokio::test]
+async fn dropping_a_request_before_ui_attachment_closes_its_connection() {
+    let (l, c) = listener().await;
+    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+    let server = tokio::spawn(async move {
+        let (mut s, _) = l.accept().await.unwrap();
+        request(&mut s).await;
+        s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n").await.unwrap();
+        ready_tx.send(()).unwrap();
+        let mut byte = [0];
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), s.read(&mut byte))
+                .await
+                .unwrap()
+                .unwrap(),
+            0
+        );
+    });
+    let task = Service { history: None }.start(
+        c,
+        Request {
+            source: "hello".into(),
+            ..Request::default()
+        },
+        &tokio::runtime::Handle::current(),
+    );
+    tokio::time::timeout(Duration::from_secs(2), ready_rx)
+        .await
+        .unwrap()
+        .unwrap();
+    drop(task);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn early_stream_is_bounded_and_kept_until_the_ui_attaches() {
+    let (l, c) = listener().await;
+    let server = tokio::spawn(async move {
+        let (mut s, _) = l.accept().await.unwrap();
+        request(&mut s).await;
+        let body = format!(
+            "{}data: [DONE]\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\n\n".repeat(160)
+        );
+        respond(&mut s, "200 OK", "text/event-stream", &body).await;
+    });
+    let directory = tempfile::tempdir().unwrap();
+    let history = Arc::new(History::open(directory.path()).unwrap());
+    let task = Service {
+        history: Some(history.clone()),
+    }
+    .start(
+        c,
+        Request {
+            source: "hello".into(),
+            ..Request::default()
+        },
+        &tokio::runtime::Handle::current(),
+    );
+    let events = task.events();
+    assert_eq!(events.capacity(), Some(128));
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !events.is_full() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        history
+            .lookup("hello", "deepseek-flash", "translate:v2")
+            .unwrap(),
+        None
+    );
+    let mut text = String::new();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while let Ok(event) = events.recv().await {
+            match event {
+                Event::Delta(chunk) => text.push_str(&chunk),
+                Event::Done => break,
+                Event::Error(error) => panic!("{error}"),
+                _ => {}
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(text, "你好".repeat(160));
+    assert_eq!(
+        history
+            .lookup("hello", "deepseek-flash", "translate:v2")
+            .unwrap(),
+        Some(text)
+    );
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn partial_failure_is_neither_replayed_nor_cached() {
     let (l, c) = listener().await;
     let server = tokio::spawn(async move {

@@ -8,7 +8,7 @@ description = "Native GPUI popup translation, explanation, chat and screenshot a
 [features]
 default = ["gui"]
 gui = ["dep:gpui-kit"]
-ui-tests = ["gui", "gpui-kit/test-support"]
+ui-tests = ["gui", "gpui-kit/test-support", "dep:gpui-wgpu"]
 
 [dependencies]
 anyhow = "1"
@@ -17,6 +17,7 @@ base64 = "0.22"
 clap = { version = "4", features = ["derive"] }
 futures-util = "0.3"
 gpui-kit = { version = "=0.11.0", optional = true }
+gpui-wgpu = { package = "gpui-pre-wgpu", version = "=0.3.14", optional = true }
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls-native-roots"] }
 rusqlite = { version = "0.38", features = ["bundled"] }
@@ -30,6 +31,10 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"
 which = "8"
+
+[patch.crates-io]
+# Keep the locked GPUI family; load selected font faces instead of whole families.
+gpui-pre-wgpu = { path = "vendor/gpui-pre-wgpu" }
 
 [profile.dev]
 debug = 0
