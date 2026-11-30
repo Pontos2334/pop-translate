@@ -39,7 +39,7 @@
 
 ## 验证记录
 
-本机：Fedora、niri + Wayland，Rust/Cargo 1.100.0。图形链接依赖包含 `libxkbcommon-x11-devel`。开发和测试构建关闭调试信息；release 启用 thin LTO 和 strip。
+初次验证环境：Fedora、niri + Wayland，Rust/Cargo 1.100.0。图形链接依赖包含 `libxkbcommon-x11-devel`。开发和测试构建关闭调试信息；release 启用 thin LTO 和 strip。
 
 ### 自动化
 
@@ -66,12 +66,22 @@ cargo build --locked --release
 - 在临时 HOME/XDG 目录及 xdg-mime 测试替身中验证 `--register`、桌面文件、calibre 字段保留和备份；未修改用户桌面/阅读器配置。
 - 二进制动态链接检查未发现 Python、GTK 或 GObject。
 
+### 划词弹窗延迟
+
+2026-11-30，Rust 版通过 `70c0a74` 修复了划词启动时约 2 秒的等待。默认入口在创建窗口前模拟复制、读取选区，再把读到的文本写回剪贴板。`wl-copy` 的后台进程会继续持有标准输出和标准错误的管道，即使直接子进程已退出，原实现仍会等管道关闭，直到超时才打开窗口。
+
+`src/desktop.rs` 现在丢弃 `wl-copy` 和 `xclip` 的输出，写完文本并关闭标准输入后，只等直接子进程退出。后台进程仍可提供剪贴板内容；单次写入的 2 秒超时和 `xclip` 回退仍保留。`--text` 和 URL 入口仍绕过剪贴板。
+
+Arch Linux / niri 主会话中，使用隔离的测试选区，从触发划词到弹窗出现的三轮中位耗时由 **2.26 秒降到 0.27 秒**；直接用 `--text` 传入文本约 **0.18 秒**。这些数字仅衡量本机弹窗出现的时间，不含模型响应，也不能代表其他桌面或重启后的冷启动表现。
+
+回归测试验证剪贴板写入不会等待后台进程退出，并确认文本完整写入。修复版通过 `cargo fmt --check`、`cargo build --release --locked` 和 `cargo test --locked --no-default-features`（40 项测试）。
+
 ## 仍需具体环境实测的边界
 
 - **真实输入法**：自动化覆盖 Unicode 和输入框交互，不驱动真实 Fcitx5/IBus 候选窗口。组合输入、候选框位置和真实输入法快捷键仍需人工验证。
 - **截图和窗口策略**：真实 grim/slurp、Snipaste、spectacle 等流程依赖安装情况与桌面协议。应用内截图请求最小化并在结束后尝试激活；niri 等合成器可能忽略最小化。`--vision` 在创建窗口前截图，可避免弹窗遮挡。
 - **置顶**：真正 keep-above 使用 KWin D-Bus；非 KDE 桌面仅保证固定后不自动退出，不承诺通用 Wayland 置顶。
 - **外部服务**：未用真实密钥验证任何供应商；图像/思考和可选字段是否受支持取决于服务。
-- **性能**：已完成本机 GTK 与 GPUI 的温热启动、CPU、内存及 DRM 驻留缓冲对照，见 [性能对照报告](performance-comparison.md)。实测窗口启动更快，但常态内存和本次流式 CPU 开销更高；冷启动、完整 GPU/功耗和真实选区端到端耗时仍未验证。
+- **性能**：[性能对照报告](performance-comparison.md)记录了早期 GPU 渲染版与 GTK 的温热启动、CPU、内存及 DRM 驻留缓冲对照：Rust 弹窗更早出现，当时的常态内存和流式 CPU 开销更高。划词弹窗已在上文所述的 niri 环境中验证；其他桌面、重启后的冷启动、完整 GPU 时间及功耗仍需实测。
 
 这些边界应在发布与平台验收时继续验证，不用模拟测试结果替代实际桌面或真实服务测试。

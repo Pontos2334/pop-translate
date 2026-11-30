@@ -18,7 +18,7 @@ A Linux popup for selection translation, explanations, multi-turn chat, and scre
 
 ## Build and install
 
-Use a recent Rust stable toolchain, a C/C++ toolchain, pkg-config and GPUI's Linux graphics development libraries. The local verified environment is Fedora with niri/Wayland and Rust 1.100.0. See the [GPUI Kit dependency script](https://github.com/longbridge/gpui-kit/blob/main/script/install-linux.sh) for distribution-specific dependencies.
+Use a recent Rust stable toolchain, a C/C++ toolchain, pkg-config and GPUI's Linux graphics development libraries. The Fedora build was verified with niri/Wayland and Rust 1.100.0. See the [GPUI Kit dependency script](https://github.com/longbridge/gpui-kit/blob/main/script/install-linux.sh) for distribution-specific dependencies.
 
 Fedora example:
 
@@ -55,6 +55,8 @@ pop-translate 'pop-translate://explain?q=hello%20world'
 ```
 
 The default command simulates copy and reads selection; `--text` and URL input bypass clipboard access. Bind `pop-translate` and `pop-translate --vision` to global shortcuts in your desktop environment. The app id remains `com.translate.popup`. The window closes after three minutes of inactivity unless pinned or generating.
+
+After fixing the Wayland clipboard write timeout, the median time from triggering selection translation to seeing the popup fell from **2.26 s to 0.27 s** over three runs on Arch Linux with niri, excluding model response time. If selection translation starts slowly, compare it with `--text`, which bypasses the clipboard. See the [selection startup notes](docs/gpui-implementation.md#划词弹窗延迟).
 
 | Key | Action |
 | --- | --- |

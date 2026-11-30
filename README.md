@@ -18,7 +18,7 @@ Linux 桌面划词翻译、概念解释、多轮对话和截图分析工具。�
 
 ## 构建和安装
 
-需要较新的 Rust stable、C/C++ 编译工具、pkg-config，以及 GPUI 的 Linux 图形开发库。当前本机验证环境为 Fedora + niri/Wayland，Rust 1.100.0。不同发行版的依赖名称可参考 [GPUI Kit Linux 安装脚本](https://github.com/longbridge/gpui-kit/blob/main/script/install-linux.sh)。
+需要较新的 Rust stable、C/C++ 编译工具、pkg-config，以及 GPUI 的 Linux 图形开发库。Fedora + niri/Wayland 的构建验证使用 Rust 1.100.0。不同发行版的依赖名称可参考 [GPUI Kit Linux 安装脚本](https://github.com/longbridge/gpui-kit/blob/main/script/install-linux.sh)。
 
 Fedora 构建依赖示例：
 
@@ -58,6 +58,8 @@ pop-translate 'pop-translate://explain?q=hello%20world'
 ```
 
 在桌面环境中，把 `pop-translate` 和 `pop-translate --vision` 绑定到习惯的全局快捷键。应用标识保留为 `com.translate.popup`，便于沿用 niri/KWin 等窗口规则。无操作三分钟后自动关闭；生成中和固定状态不自动关闭。
+
+修复 Wayland 剪贴板写入的超时等待后，Arch Linux / niri 上划词触发到弹窗出现的三轮中位耗时从 **2.26 秒降到 0.27 秒**，不含模型响应时间。若划词启动慢，可用 `--text` 绕过剪贴板做对照。见 [划词弹窗延迟记录](docs/gpui-implementation.md#划词弹窗延迟)。
 
 ### 窗口内快捷键
 
