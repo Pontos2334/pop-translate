@@ -9,6 +9,7 @@ use std::{
 
 pub const DEFAULT_MODEL: &str = "deepseek-flash";
 pub const DEFAULT_URL: &str = "https://api.deepseek.com/chat/completions";
+pub const DEFAULT_THEME: &str = "lavender";
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -18,6 +19,7 @@ pub struct Config {
     pub model: String,
     pub vision_model: String,
     pub timeout: u64,
+    pub theme: String,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -27,6 +29,7 @@ impl Default for Config {
             model: DEFAULT_MODEL.into(),
             vision_model: DEFAULT_MODEL.into(),
             timeout: 60,
+            theme: DEFAULT_THEME.into(),
         }
     }
 }
@@ -37,6 +40,7 @@ impl std::fmt::Debug for Config {
             .field("model", &self.model)
             .field("vision_model", &self.vision_model)
             .field("timeout", &self.timeout)
+            .field("theme", &self.theme)
             .finish()
     }
 }
@@ -64,6 +68,7 @@ impl Config {
                     ("api_url", &mut result.api_url),
                     ("model", &mut result.model),
                     ("vision_model", &mut result.vision_model),
+                    ("theme", &mut result.theme),
                 ] {
                     if let Some(s) = value
                         .get(key)
@@ -95,6 +100,7 @@ impl Config {
             ("POP_TRANSLATE_API_URL", &mut result.api_url),
             ("POP_TRANSLATE_MODEL", &mut result.model),
             ("POP_TRANSLATE_VISION_MODEL", &mut result.vision_model),
+            ("POP_TRANSLATE_THEME", &mut result.theme),
         ] {
             if let Some(value) = env.get(key).filter(|v| !v.is_empty()) {
                 *target = value.clone();
@@ -170,12 +176,20 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let c = Config {
             api_key: "test".into(),
+            theme: "aqua".into(),
             ..Config::default()
         };
         c.save(d.path()).unwrap();
+        let loaded = Config::load_with_env(d.path(), &HashMap::new());
+        assert_eq!(loaded.api_key, "test");
+        assert_eq!(loaded.theme, "aqua");
         assert_eq!(
-            Config::load_with_env(d.path(), &HashMap::new()).api_key,
-            "test"
+            Config::load_with_env(
+                d.path(),
+                &HashMap::from([("POP_TRANSLATE_THEME".into(), "peach".into())])
+            )
+            .theme,
+            "peach"
         );
         #[cfg(unix)]
         {
@@ -190,9 +204,8 @@ mod tests {
             );
         }
         fs::write(d.path().join("config.json"), "not json").unwrap();
-        assert_eq!(
-            Config::load_with_env(d.path(), &HashMap::new()).model,
-            DEFAULT_MODEL
-        );
+        let fallback = Config::load_with_env(d.path(), &HashMap::new());
+        assert_eq!(fallback.model, DEFAULT_MODEL);
+        assert_eq!(fallback.theme, DEFAULT_THEME);
     }
 }
