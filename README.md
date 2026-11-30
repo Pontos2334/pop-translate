@@ -4,7 +4,7 @@
 
 Linux 桌面划词翻译、概念解释、多轮对话和截图分析工具。全局快捷键启动弹窗，关闭后退出，无常驻后端。
 
-本分支 `feat/gpui-rust` 将界面和后端全部迁移到 **Rust**：使用 **GPUI / GPUI Kit** 绘制界面，Tokio + reqwest 处理请求，rusqlite 管理本地缓存。默认安装运行 Rust 二进制，不需要 Python、GTK 或 PyGObject。原 Python/GTK 实现保留在 `pop_translate/`，用于对照及回退。
+主线的界面和后端均使用 **Rust**：使用 **GPUI / GPUI Kit** 绘制界面，Tokio + reqwest 处理请求，rusqlite 管理本地缓存。`./install.sh` 安装 Rust 版，不需要 Python、GTK 或 PyGObject。旧 Python/GTK 代码保留在 `pop_translate/`，可通过 `./install-gtk.sh` 回退。
 
 ## 功能
 
@@ -93,7 +93,7 @@ pop-translate 'pop-translate://explain?q=hello%20world'
 
 也可使用 `--config-dir /path/to/directory` 隔离配置和缓存。排查问题和自动化验证应使用本地模拟接口及假密钥，避免调用真实付费服务。
 
-默认接口/模型沿用主分支配置：DeepSeek 的 chat/completions 地址及 `deepseek-flash`。模型是否支持图像、思考及具体请求字段，由所连接的服务决定，请按服务商实际能力配置。
+默认接口/模型沿用旧版配置：DeepSeek 的 chat/completions 地址及 `deepseek-flash`。模型是否支持图像、思考及具体请求字段，由所连接的服务决定，请按服务商实际能力配置。
 
 ### calibre
 
@@ -114,7 +114,7 @@ cargo test --features ui-tests --lib   # 包含 GPUI 无头交互/布局测试
 cargo run -- --empty
 ```
 
-`src/` 内含配置、缓存、API、提示词/业务逻辑、桌面适配、状态机和 GPUI 界面。架构及验证边界见 [实施记录](docs/gpui-implementation.md)。自动化文本输入检查不等于真实 Fcitx5/IBus 候选窗验证；跨桌面截图、置顶和输入法仍需在对应环境实测。本机 70 次启动对照见 [Rust/GTK 性能测试报告](docs/performance-comparison.md)：Rust 窗口启动耗时减少约 37%–38%，但常态 PSS 内存增加约 20–23 MiB，本次 Markdown 流式负载的 CPU 时间增加约 63%。测试采用温热缓存和本地模拟 API，不代表冷启动或真实模型首字延迟。
+`src/` 内含配置、缓存、API、提示词/业务逻辑、桌面适配、状态机和 GPUI 界面。架构及验证边界见 [实施记录](docs/gpui-implementation.md)。自动化文本输入检查不等于真实 Fcitx5/IBus 候选窗验证；跨桌面截图、置顶和输入法仍需在对应环境实测。默认 Wayland 渲染路径在本机 niri 的四个测试场景中峰值 RSS 低于 100 MB，见 [内存优化报告](docs/memory-optimization.md)。早期 GPU 渲染版的结果见 [Rust/GTK 性能测试报告](docs/performance-comparison.md)。
 
 ## 许可
 

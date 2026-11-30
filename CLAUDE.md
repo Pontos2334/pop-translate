@@ -1,6 +1,6 @@
 # Repository guidance
 
-Pop Translate is a Linux popup for translation, explanation, chat, and screenshot analysis. On `feat/gpui-rust`, the default product is a single Rust executable with GPUI / GPUI Kit UI and a Rust backend. Do not introduce a Python or GTK runtime dependency into that path. `pop_translate/` and `install-gtk.sh` are the unchanged legacy reference and fallback.
+Pop Translate is a Linux popup for translation, explanation, chat, and screenshot analysis. The default product is a single Rust executable with a GPUI / GPUI Kit UI and a Rust backend. Do not introduce a Python or GTK runtime dependency into that path. `pop_translate/` and `install-gtk.sh` provide the legacy fallback.
 
 ## Commands
 

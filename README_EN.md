@@ -4,7 +4,7 @@
 
 A Linux popup for selection translation, explanations, multi-turn chat, and screenshot analysis. Bind it to a desktop shortcut; closing the window exits the application without a resident backend.
 
-On `feat/gpui-rust`, **both the UI and backend are Rust**. The UI uses GPUI / GPUI Kit; Tokio and reqwest handle requests, and rusqlite manages the cache. The default installed executable needs no Python, GTK, or PyGObject runtime. The original `pop_translate/` implementation remains available as a reference and explicit fallback through `install-gtk.sh`.
+**Both the UI and backend are Rust**. The UI uses GPUI / GPUI Kit; Tokio and reqwest handle requests, and rusqlite manages the cache. The executable installed by `./install.sh` needs no Python, GTK, or PyGObject runtime. The legacy `pop_translate/` implementation remains available through `./install-gtk.sh`.
 
 ## Features
 
@@ -104,7 +104,7 @@ cargo test --features ui-tests --lib
 cargo run -- --empty
 ```
 
-See [implementation and validation notes](docs/gpui-implementation.md) for the module map and verification boundaries. Headless Unicode/input tests do not validate an actual Fcitx5/IBus candidate window. Cross-desktop screenshots, pinning and real IME behavior need testing in those environments. The [Rust/GTK performance report](docs/performance-comparison.md) records 70 measured launches on this machine: Rust reduced window-mapping time by about 37–38%, but used about 20–23 MiB more steady-state PSS and 63% more CPU time for the tested Markdown stream. These warm-cache, localhost-mock results do not establish cold-start or real-provider first-token latency improvements.
+See [implementation and validation notes](docs/gpui-implementation.md) for the module map and verification boundaries. Headless Unicode/input tests do not validate an actual Fcitx5/IBus candidate window. Cross-desktop screenshots, pinning and real IME behavior need testing in those environments. The default Wayland renderer stayed below 100 MB peak RSS in all four scenarios tested on niri; see the [memory optimization report](docs/memory-optimization.md). The [Rust/GTK performance report](docs/performance-comparison.md) covers the earlier GPU-rendered build.
 
 ## License
 
