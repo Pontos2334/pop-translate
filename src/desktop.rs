@@ -58,31 +58,119 @@ async fn run_env(
         .context("桌面命令执行超时")?
         .context("桌面命令执行失败")
 }
-async fn read_command(p: &str, a: &[&str]) -> String {
-    match run(p, a, None, 2).await {
-        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().into(),
-        _ => String::new(),
+#[derive(Debug)]
+pub enum Selection {
+    Text(String),
+    Image(Screenshot),
+}
+
+fn image_extension(mime: &str) -> Option<&'static str> {
+    match mime {
+        "image/png" => Some("png"),
+        "image/jpeg" => Some("jpg"),
+        "image/gif" => Some("gif"),
+        "image/webp" => Some("webp"),
+        _ => None,
     }
 }
-pub async fn get_selection() -> String {
-    let commands: Vec<(&str, Vec<&str>)> = if is_wayland() {
-        vec![
-            ("wl-paste", vec!["--no-newline"]),
-            ("wl-paste", vec!["--primary", "--no-newline"]),
-        ]
+
+fn selection_type(types: &str) -> Result<Option<&str>> {
+    let types: Vec<_> = types.lines().map(str::trim).collect();
+    // An image can also offer a filename or HTML. Prefer its actual pixels.
+    if let Some(mime) = types.iter().find(|mime| image_extension(mime).is_some()) {
+        return Ok(Some(mime));
+    }
+    anyhow::ensure!(
+        !types.iter().any(|mime| mime.starts_with("image/")),
+        "剪贴板图片格式不受支持，请复制 PNG、JPEG、GIF 或 WebP 图片"
+    );
+    for preferred in [
+        "text/plain;charset=utf-8",
+        "text/plain",
+        "UTF8_STRING",
+        "TEXT",
+        "STRING",
+    ] {
+        if let Some(mime) = types.iter().find(|mime| **mime == preferred) {
+            return Ok(Some(mime));
+        }
+    }
+    Ok(types.into_iter().find(|mime| mime.starts_with("text/")))
+}
+
+fn selection_from_bytes(mime: &str, bytes: Vec<u8>) -> Result<Option<Selection>> {
+    if bytes.is_empty() {
+        return Ok(None);
+    }
+    if let Some(extension) = image_extension(mime) {
+        let matches = match extension {
+            "png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+            "jpg" => bytes.starts_with(b"\xff\xd8\xff"),
+            "gif" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
+            "webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
+            _ => unreachable!(),
+        };
+        anyhow::ensure!(matches, "剪贴板图片数据与格式不符，请重新复制图片");
+        let directory = Arc::new(tempfile::tempdir()?);
+        let path = directory.path().join(format!("clipboard.{extension}"));
+        std::fs::write(&path, bytes)?;
+        return Ok(Some(Selection::Image(Screenshot {
+            path,
+            _directory: Some(directory),
+        })));
+    }
+    let text = String::from_utf8(bytes).context("剪贴板内容不是有效的 UTF-8 文本")?;
+    anyhow::ensure!(!text.contains('\0'), "剪贴板内容包含二进制数据，已取消读取");
+    let text = text.trim();
+    Ok((!text.is_empty()).then(|| Selection::Text(text.into())))
+}
+
+async fn read_selection(
+    program: &str,
+    base_args: &[&str],
+    wayland: bool,
+) -> Result<Option<Selection>> {
+    let mut args = base_args.to_vec();
+    args.extend(if wayland {
+        vec!["--list-types"]
+    } else {
+        vec!["-o", "-target", "TARGETS"]
+    });
+    let output = match run(program, &args, None, 2).await {
+        Ok(output) if output.status.success() => output,
+        _ => return Ok(None),
+    };
+    let types = String::from_utf8(output.stdout).context("无法读取剪贴板格式列表")?;
+    let Some(mime) = selection_type(&types)? else {
+        return Ok(None);
+    };
+    let mut args = base_args.to_vec();
+    args.extend(if wayland {
+        vec!["--no-newline", "--type", mime]
+    } else {
+        vec!["-o", "-target", mime]
+    });
+    let output = run(program, &args, None, 2).await?;
+    anyhow::ensure!(output.status.success(), "无法读取剪贴板内容，请重新复制");
+    selection_from_bytes(mime, output.stdout)
+}
+
+pub async fn get_selection() -> Result<Option<Selection>> {
+    let wayland = is_wayland();
+    let commands: Vec<(&str, Vec<&str>)> = if wayland {
+        vec![("wl-paste", vec![]), ("wl-paste", vec!["--primary"])]
     } else {
         vec![
-            ("xclip", vec!["-selection", "clipboard", "-o"]),
-            ("xclip", vec!["-selection", "primary", "-o"]),
+            ("xclip", vec!["-selection", "clipboard"]),
+            ("xclip", vec!["-selection", "primary"]),
         ]
     };
     for (p, a) in commands {
-        let text = read_command(p, &a).await;
-        if !text.is_empty() {
-            return text;
+        if let Some(selection) = read_selection(p, &a, wayland).await? {
+            return Ok(Some(selection));
         }
     }
-    String::new()
+    Ok(None)
 }
 
 async fn write_clipboard(program: &str, args: &[&str], text: &str) -> Result<ExitStatus> {
@@ -370,6 +458,76 @@ pub async fn kde_keep_above(pinned: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn clipboard_images_take_priority_over_text_representations() {
+        assert_eq!(
+            selection_type("text/plain\nimage/png\ntext/html\n").unwrap(),
+            Some("image/png")
+        );
+        assert_eq!(
+            selection_type("image/jpeg\nUTF8_STRING\n").unwrap(),
+            Some("image/jpeg")
+        );
+        assert_eq!(
+            selection_type("TEXT\nSTRING\nUTF8_STRING\n").unwrap(),
+            Some("UTF8_STRING")
+        );
+        assert!(selection_type("image/svg+xml\ntext/plain\n").is_err());
+        assert_eq!(selection_type("application/octet-stream\n").unwrap(), None);
+    }
+
+    #[test]
+    fn clipboard_binary_is_never_lossily_decoded_as_text() {
+        assert!(selection_from_bytes("text/plain", b"\x89PNG\r\n\x1a\n".to_vec()).is_err());
+        assert!(selection_from_bytes("text/plain", b"GIF89a\0binary".to_vec()).is_err());
+        assert!(selection_from_bytes("image/png", b"not an image".to_vec()).is_err());
+        let Some(Selection::Text(text)) =
+            selection_from_bytes("text/plain", "  你好 $() 🌏\n".as_bytes().to_vec()).unwrap()
+        else {
+            panic!("expected text");
+        };
+        assert_eq!(text, "你好 $() 🌏");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn clipboard_reads_explicit_image_types_on_wayland_and_x11() {
+        use std::os::unix::fs::PermissionsExt;
+        let fixture =
+            std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/screenshot_v3.png")).unwrap();
+        for wayland in [true, false] {
+            let directory = tempfile::tempdir().unwrap();
+            let program = directory.path().join("clipboard-reader");
+            std::fs::write(program.with_extension("png"), &fixture).unwrap();
+            let script = if wayland {
+                "#!/bin/sh\ncase \"$*\" in\n'--list-types') printf 'text/plain\\nimage/png\\n';;\n'--no-newline --type image/png') cat \"$0.png\";;\n*) exit 64;;\nesac\n"
+            } else {
+                "#!/bin/sh\ncase \"$*\" in\n'-selection clipboard -o -target TARGETS') printf 'UTF8_STRING\\nimage/png\\n';;\n'-selection clipboard -o -target image/png') cat \"$0.png\";;\n*) exit 64;;\nesac\n"
+            };
+            std::fs::write(&program, script).unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let args = if wayland {
+                vec![]
+            } else {
+                vec!["-selection", "clipboard"]
+            };
+            let Some(Selection::Image(image)) =
+                read_selection(program.to_str().unwrap(), &args, wayland)
+                    .await
+                    .unwrap()
+            else {
+                panic!("expected image");
+            };
+            assert_eq!(std::fs::read(&image.path).unwrap(), fixture);
+            let path = image.path.clone();
+            let retained = image.clone();
+            drop(image);
+            assert!(path.exists());
+            drop(retained);
+            assert!(!path.exists());
+        }
+    }
+
     #[test]
     fn search_preserves_urls_and_encodes_shell_characters() {
         assert_eq!(search_url("example.com/path"), "https://example.com/path");

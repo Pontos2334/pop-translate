@@ -59,6 +59,8 @@ pop-translate 'pop-translate://explain?q=hello%20world'
 
 在桌面环境中，把 `pop-translate` 和 `pop-translate --vision` 绑定到习惯的全局快捷键。应用标识保留为 `com.translate.popup`，便于沿用 niri/KWin 等窗口规则。无操作三分钟后自动关闭；生成中和固定状态不自动关闭。
 
+默认入口读取剪贴板图片时会自动进入识图模式，支持 PNG、JPEG、GIF 和 WebP；图片不会转成文字，也不会覆盖回剪贴板。每次发送的文字（包含上下文和对话历史，不含系统提示词和图片数据）超过 1000 字时，须点击“确认发送”后才会上传；取消或按 Esc 会保留输入内容。
+
 修复 Wayland 剪贴板写入的超时等待后，Arch Linux / niri 上划词触发到弹窗出现的三轮中位耗时从 **2.26 秒降到 0.27 秒**，不含模型响应时间。若划词启动慢，可用 `--text` 绕过剪贴板做对照。见 [划词弹窗延迟记录](docs/gpui-implementation.md#划词弹窗延迟)。
 
 ### 窗口内快捷键

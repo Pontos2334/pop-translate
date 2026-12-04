@@ -144,18 +144,27 @@ impl PageState {
         index: usize,
         replacement: Option<String>,
     ) -> Option<(Vec<Message>, String)> {
-        if self.entries.get(index)?.role != "user" {
-            return None;
-        }
+        let (history, input) = self.replay_request(index, replacement.as_deref())?;
         self.cancel();
         self.entries.truncate(index + 1);
-        if let Some(s) = replacement {
-            if s.trim().is_empty() {
-                return None;
-            }
-            self.entries[index].content = s.trim().into();
+        self.entries[index].content = input.clone();
+        Some((history, input))
+    }
+
+    /// Prepare a replay without discarding replies before upload confirmation.
+    pub fn replay_request(
+        &self,
+        index: usize,
+        replacement: Option<&str>,
+    ) -> Option<(Vec<Message>, String)> {
+        let entry = self.entries.get(index)?;
+        if entry.role != "user" {
+            return None;
         }
-        let input = self.entries[index].content.clone();
+        let input = replacement.unwrap_or(&entry.content).trim();
+        if input.is_empty() {
+            return None;
+        }
         let history = self.entries[..index]
             .iter()
             .filter(|m| !m.content.is_empty())
@@ -164,7 +173,7 @@ impl PageState {
                 content: m.content.clone(),
             })
             .collect();
-        Some((history, input))
+        Some((history, input.to_owned()))
     }
     pub fn last_user(&self) -> Option<usize> {
         self.entries.iter().rposition(|m| m.role == "user")

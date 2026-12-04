@@ -51,16 +51,17 @@ fn main() -> anyhow::Result<()> {
             return Ok(());
         }
     } else if config.has_api_key() && !args.empty {
-        source = runtime.block_on(async {
+        let selection = runtime.block_on(async {
             desktop::simulate_copy().await;
-            let s = desktop::get_selection().await;
-            if !s.is_empty() {
-                let _ = desktop::copy_text(&s).await;
+            desktop::get_selection().await
+        })?;
+        match selection {
+            Some(desktop::Selection::Text(text)) => {
+                let _ = runtime.block_on(desktop::copy_text(&text));
+                source = text;
             }
-            s
-        });
-        if source.is_empty() {
-            return Ok(());
+            Some(desktop::Selection::Image(image)) => screenshot = Some(image),
+            None => return Ok(()),
         }
     }
     if screenshot.is_some() || args.vision {

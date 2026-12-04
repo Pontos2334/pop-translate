@@ -39,6 +39,15 @@ fn index(t: Tab) -> usize {
 
 const TABS: [Tab; 4] = [Tab::Translate, Tab::Explain, Tab::Chat, Tab::Vision];
 
+// Match the quieter reading scale in screenshot_v3.png: small context,
+// regular-weight output and generous space between baselines.
+const SOURCE_FONT_SIZE: f32 = 12.;
+const SOURCE_LINE_HEIGHT: f32 = 24.;
+const TRANSLATION_FONT_SIZE: f32 = 16.;
+const TRANSLATION_LINE_HEIGHT: f32 = 34.;
+const BODY_FONT_SIZE: f32 = 15.;
+const BODY_LINE_HEIGHT: f32 = 28.;
+
 // ── Fresh High-Contrast Light Themes (No Dark Green / No Dark Blue) ─────────
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,9 +130,9 @@ impl ThemePreset {
                 chrome: 0xf1ecf7,
                 canvas: 0xe5ddf0,
                 canvas_hover: 0xd8cce8,
-                ink: 0x15101e,
-                ink_soft: 0x2c243b,
-                muted: 0x4b405d,
+                ink: 0x2b2435,
+                ink_soft: 0x4c4459,
+                muted: 0x6f687d,
                 faint: 0x625775,
                 line: 0xc9bddb,
                 line_soft: 0xdad1e8,
@@ -316,7 +325,7 @@ fn markdown_style(p: Palette) -> TextViewStyle {
         .inline_code(HighlightStyle {
             color: Some(rgb(p.accent).into()),
             background_color: Some(rgb(p.accent_soft).into()),
-            font_weight: Some(FontWeight::SEMIBOLD),
+            font_weight: Some(FontWeight::MEDIUM),
             ..HighlightStyle::default()
         })
         .code_block(code_block)
@@ -335,8 +344,8 @@ fn apply_theme(
     let p = preset.palette();
     Theme::update(cx, |theme| {
         if initial {
-            theme.font_size = px(15.);
-            theme.mono_font_size = px(14.5);
+            theme.font_size = px(14.);
+            theme.mono_font_size = px(13.);
             if let Some(font) = system_font {
                 theme.font_family = font.to_owned().into();
             }
@@ -563,8 +572,8 @@ fn quiet_action_pill(
         })
         .when_some(bg_color, |d, c| d.bg(rgb(c)))
         .text_color(rgb(fg))
-        .text_size(px(13.5))
-        .font_weight(FontWeight::SEMIBOLD)
+        .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
         .when(!disabled, |d| {
             d.cursor_pointer().hover(move |s| {
                 if success {
@@ -638,8 +647,8 @@ fn primary_pill_btn(
             .border_1()
             .border_color(rgb(DANGER_LINE))
             .text_color(rgb(DANGER))
-            .text_size(px(14.))
-            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(px(13.))
+            .font_weight(FontWeight::MEDIUM)
             .cursor_pointer()
             .hover(|s| s.bg(rgb(0xf8d4de)).border_color(rgb(0xdc859d)))
             .child(Icon::new(icon).size(px(13.5)).text_color(rgb(DANGER)))
@@ -656,8 +665,8 @@ fn primary_pill_btn(
             .rounded(px(8.))
             .bg(rgb(p.accent))
             .text_color(rgb(0xffffff))
-            .text_size(px(14.))
-            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(px(13.))
+            .font_weight(FontWeight::MEDIUM)
             .cursor_pointer()
             .hover(move |s| s.bg(rgb(p.accent_hover)))
             .active(move |s| s.bg(rgb(p.accent_active)))
@@ -738,6 +747,7 @@ struct Page {
     reason: Entity<TextViewState>,
     rows: Vec<RenderEntry>,
     scroll: ScrollHandle,
+    pending_reply_scroll: Option<usize>,
     job: Option<RequestTask>,
     receive: Option<Task<()>>,
     reason_expanded: bool,
@@ -751,12 +761,14 @@ impl Page {
             reason: cx.new(|cx| TextViewState::markdown("", cx)),
             rows: vec![],
             scroll: ScrollHandle::new(),
+            pending_reply_scroll: None,
             job: None,
             receive: None,
             reason_expanded: false,
         }
     }
     fn cancel(&mut self) {
+        self.pending_reply_scroll = None;
         if let Some(job) = self.job.take() {
             job.abort();
         }
@@ -768,6 +780,7 @@ impl Page {
         self.cancel();
         self.state.clear();
         self.rows.clear();
+        self.scroll.set_offset(Point::default());
         self.body.update(cx, |s, cx| s.set_text("", cx));
         self.reason.update(cx, |s, cx| s.set_text("", cx));
     }
@@ -788,6 +801,19 @@ impl Drop for Page {
             job.abort();
         }
     }
+}
+
+#[derive(Clone, Copy)]
+enum RequestAction {
+    None,
+    Send,
+    Replay(usize),
+}
+
+struct PendingUpload {
+    request: Request,
+    action: RequestAction,
+    characters: usize,
 }
 
 pub struct PopTranslate {
@@ -831,6 +857,7 @@ pub struct PopTranslate {
     screenshot: Option<Screenshot>,
     preview: bool,
     capturing: bool,
+    pending_upload: Option<PendingUpload>,
     notice: Option<String>,
     notice_kind: NoticeKind,
     last_notice: Option<(String, NoticeKind)>,
@@ -1069,6 +1096,7 @@ impl PopTranslate {
             screenshot,
             preview: false,
             capturing: false,
+            pending_upload: None,
             notice: None,
             notice_kind: NoticeKind::Info,
             last_notice: None,
@@ -1315,10 +1343,88 @@ impl PopTranslate {
         task: Option<RequestTask>,
         cx: &mut Context<Self>,
     ) {
+        self.submit_request(r, RequestAction::None, task, cx);
+    }
+
+    fn submit_request(
+        &mut self,
+        request: Request,
+        action: RequestAction,
+        task: Option<RequestTask>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.pending_upload.is_some() {
+            return false;
+        }
+        self.touch();
+        let characters = match request.upload_text_chars() {
+            Ok(characters) => characters,
+            Err(error) => {
+                self.show_notice(error.to_string(), NoticeKind::Error, None, cx);
+                return false;
+            }
+        };
+        if characters > Request::TEXT_CONFIRMATION_LIMIT {
+            // Long startup requests must reach this gate before Service::start.
+            debug_assert!(task.is_none());
+            self.pending_upload = Some(PendingUpload {
+                request,
+                action,
+                characters,
+            });
+            cx.notify();
+            return false;
+        }
+        self.launch_request(request, action, task, cx);
+        true
+    }
+
+    fn confirm_upload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pending) = self.pending_upload.take() else {
+            return;
+        };
+        if matches!(pending.action, RequestAction::Send) {
+            self.composer
+                .update(cx, |s, cx| s.set_value("", window, cx));
+        }
+        self.launch_request(pending.request, pending.action, None, cx);
+        self.focus_page(window, cx);
+    }
+
+    fn cancel_upload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pending_upload = None;
+        self.touch();
+        if self.editing_message.is_some() {
+            self.message_editor.update(cx, |s, cx| s.focus(window, cx));
+        } else {
+            self.focus_page(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn launch_request(
+        &mut self,
+        r: Request,
+        action: RequestAction,
+        task: Option<RequestTask>,
+        cx: &mut Context<Self>,
+    ) {
         self.touch();
         let i = index(r.tab);
         let conversation = i >= 2;
         self.pages[i].cancel();
+        match action {
+            RequestAction::None => {}
+            RequestAction::Send => self.pages[i]
+                .state
+                .entries
+                .push(Entry::user(r.input.clone())),
+            RequestAction::Replay(n) => {
+                self.pages[i].state.replay_from(n, Some(r.input.clone()));
+                self.pages[i].rows.truncate(n);
+                self.editing_message = None;
+            }
+        }
         let id = self.pages[i].state.begin(conversation);
         self.pages[i].reason_expanded = self.thinking;
         if i != 0 {
@@ -1326,9 +1432,13 @@ impl PopTranslate {
         }
         self.pages[i].reason.update(cx, |s, cx| s.set_text("", cx));
         self.pages[i].sync_rows(cx);
-        // A user-initiated send/replay starts at its new reply. Later chunks
-        // preserve an upward scroll instead of forcing the reader back down.
-        self.pages[i].scroll.scroll_to_bottom();
+        if conversation {
+            // Locate the new reply once after layout, even if a fast/cached
+            // response arrives before the first frame. Never follow its end.
+            self.pages[i].pending_reply_scroll = self.pages[i].rows.len().checked_sub(1);
+        } else {
+            self.pages[i].scroll.set_offset(Point::default());
+        }
         let task =
             task.unwrap_or_else(|| self.service.start(self.config.clone(), r, &self.runtime));
         let rx = task.events();
@@ -1355,9 +1465,6 @@ impl PopTranslate {
 
     fn on_events(&mut self, i: usize, id: u64, events: Vec<Event>, cx: &mut Context<Self>) {
         let p = &mut self.pages[i];
-        let offset = p.scroll.offset();
-        let max = p.scroll.max_offset();
-        let bottom = (-offset.y - max.y).abs() < px(48.);
         let mut applied = false;
         for event in events {
             if !p.state.apply(id, &event) {
@@ -1385,6 +1492,9 @@ impl PopTranslate {
                 Event::Done | Event::Error(_) => {
                     p.reason_expanded = false;
                     p.rows.truncate(p.state.entries.len());
+                    if p.pending_reply_scroll.is_some_and(|n| n >= p.rows.len()) {
+                        p.pending_reply_scroll = None;
+                    }
                     p.job = None;
                 }
                 _ => {}
@@ -1392,11 +1502,6 @@ impl PopTranslate {
         }
         if !applied {
             return;
-        }
-        if bottom {
-            p.scroll.scroll_to_bottom();
-        } else {
-            p.scroll.set_offset(offset);
         }
         cx.notify();
     }
@@ -1420,14 +1525,13 @@ impl PopTranslate {
             return;
         }
         let i = index(self.tab);
-        self.pages[i].cancel();
         let mut r = self.request(self.tab);
-        r.input = input.clone();
+        r.input = input;
         r.history = self.pages[i].state.history();
-        self.pages[i].state.entries.push(Entry::user(input));
-        self.composer
-            .update(cx, |s, cx| s.set_value("", window, cx));
-        self.start_request(r, cx);
+        if self.submit_request(r, RequestAction::Send, None, cx) {
+            self.composer
+                .update(cx, |s, cx| s.set_value("", window, cx));
+        }
     }
 
     fn regenerate(&mut self, cx: &mut Context<Self>) {
@@ -1437,13 +1541,11 @@ impl PopTranslate {
             return;
         }
         if let Some(u) = self.pages[i].state.last_user() {
-            self.pages[i].cancel();
-            if let Some((history, input)) = self.pages[i].state.replay_from(u, None) {
-                self.pages[i].rows.truncate(u + 1);
+            if let Some((history, input)) = self.pages[i].state.replay_request(u, None) {
                 let mut r = self.request(self.tab);
                 r.history = history;
                 r.input = input;
-                self.start_request(r, cx);
+                self.submit_request(r, RequestAction::Replay(u), None, cx);
             }
         } else if self.tab == Tab::Vision {
             self.analyze_vision(cx);
@@ -1506,16 +1608,13 @@ impl PopTranslate {
             return;
         }
         let i = index(tab);
-        self.pages[i].cancel();
-        if let Some((history, input)) = self.pages[i].state.replay_from(n, Some(text)) {
-            self.pages[i].rows.truncate(n);
-            self.pages[i].sync_rows(cx);
-            self.editing_message = None;
-            self.focus.focus(window, cx);
+        if let Some((history, input)) = self.pages[i].state.replay_request(n, Some(&text)) {
             let mut r = self.request(tab);
             r.history = history;
             r.input = input;
-            self.start_request(r, cx);
+            if self.submit_request(r, RequestAction::Replay(n), None, cx) {
+                self.focus.focus(window, cx);
+            }
         }
     }
 
@@ -1753,6 +1852,14 @@ impl PopTranslate {
         self.touch();
         let k = event.keystroke.key.as_str();
         let modifiers = &event.keystroke.modifiers;
+        if self.pending_upload.is_some() {
+            if k == "escape" {
+                self.cancel_upload(window, cx);
+            }
+            window.prevent_default();
+            cx.stop_propagation();
+            return;
+        }
         if k == "escape" {
             if self.capturing {
                 return;
@@ -2003,8 +2110,12 @@ impl PopTranslate {
                                                     .border_color(rgb(p.accent_line))
                                             })
                                             .text_color(rgb(fg))
-                                            .text_size(px(14.))
-                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_size(px(12.))
+                                            .font_weight(if active {
+                                                FontWeight::SEMIBOLD
+                                            } else {
+                                                FontWeight::MEDIUM
+                                            })
                                             .cursor_pointer()
                                             .when(!active, |d| {
                                                 d.hover(move |s| {
@@ -2313,6 +2424,74 @@ impl PopTranslate {
             })
     }
 
+    fn upload_confirmation(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        div().id("upload-confirmation").test_support().when_some(self.pending_upload.as_ref(), |d, pending| {
+            d.absolute()
+                .top_0()
+                .bottom_0()
+                .left_0()
+                .right_0()
+                .occlude()
+                .bg(rgba(0x15101e88))
+                .flex()
+                .items_center()
+                .justify_center()
+                .p_4()
+                .child(
+                    div()
+                        .id("upload-confirmation-card")
+                        .test_support()
+                        .w_full()
+                        .max_w(px(440.))
+                        .p_5()
+                        .rounded(px(14.))
+                        .bg(rgb(p.surface))
+                        .border_1()
+                        .border_color(rgb(p.accent_line))
+                        .flex()
+                        .flex_col()
+                        .gap_4()
+                        .child(
+                            div()
+                                .text_size(px(18.))
+                                .font_weight(FontWeight::BOLD)
+                                .child("确认发送长文本"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(14.))
+                                .text_color(rgb(p.ink_soft))
+                                .child(format!(
+                                    "即将向模型发送 {} 字（含上下文及对话历史），超过 {} 字。确认后才会上传。",
+                                    pending.characters, Request::TEXT_CONFIRMATION_LIMIT
+                                )),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .justify_end()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    quiet_action_pill(p, "upload-cancel", IconName::X, Some("取消"), false, false, false)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.cancel_upload(window, cx);
+                                        }))
+                                        .test_support(),
+                                )
+                                .child(
+                                    primary_pill_btn(p, "upload-confirm", IconName::Check, "确认发送", false)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.confirm_upload(window, cx);
+                                        }))
+                                        .test_support(),
+                                ),
+                        ),
+                )
+        })
+    }
+
     fn thinking_panel(
         &self,
         id_prefix: &'static str,
@@ -2350,9 +2529,9 @@ impl PopTranslate {
                         TextView::new(reasoning_entity)
                             .selectable(true)
                             .style(markdown_style(p))
-                            .text_size(px(14.5))
+                            .text_size(px(13.))
                             .line_height(px(24.))
-                            .font_weight(FontWeight::MEDIUM)
+                            .font_weight(FontWeight::NORMAL)
                             .text_color(rgb(p.ink_soft)),
                     ),
             )
@@ -2425,7 +2604,15 @@ impl PopTranslate {
         let weak = cx.entity().downgrade();
         let measured_source = self.source.clone();
         let expanded_height = px((window.viewport_size().height.as_f32() * 0.25).min(140.));
-        let collapsed_height = px(69.);
+        // Keep a full output line visible even at the minimum window height.
+        let preview_lines = if window.viewport_size().height < px(340.) {
+            1.
+        } else if window.viewport_size().height < px(420.) {
+            2.
+        } else {
+            3.
+        };
+        let collapsed_height = px(SOURCE_LINE_HEIGHT * preview_lines);
         let target_height = if self.source_expanded {
             expanded_height
         } else {
@@ -2451,7 +2638,7 @@ impl PopTranslate {
         div()
             .flex()
             .flex_col()
-            .gap(px(6.))
+            .gap(px(8.))
             .px_5()
             .py(px(12.))
             .bg(rgb(p.source_bg))
@@ -2471,16 +2658,16 @@ impl PopTranslate {
                             .flex_1()
                             .child(
                                 div()
-                                    .text_size(px(13.5))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_size(px(11.))
+                                    .font_weight(FontWeight::MEDIUM)
                                     .text_color(rgb(p.muted))
                                     .child("原文"),
                             )
                             .when(char_count > 0, |d| {
                                 d.child(
                                     div()
-                                        .text_size(px(13.))
-                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_size(px(11.))
+                                        .font_weight(FontWeight::NORMAL)
                                         .text_color(rgb(p.faint))
                                         .child(format!("{char_count} 字")),
                                 )
@@ -2497,8 +2684,8 @@ impl PopTranslate {
                                 .h(px(28.))
                                 .px(px(8.))
                                 .rounded(px(7.))
-                                .text_size(px(13.5))
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(rgb(p.ink_soft))
                                 .cursor_pointer()
                                 .hover(move |s| s.bg(rgb(p.canvas)).text_color(rgb(p.ink)))
@@ -2577,8 +2764,9 @@ impl PopTranslate {
                     .child(
                         div()
                             .on_children_prepainted(move |bounds, _, cx| {
-                                let overflow =
-                                    bounds.first().is_some_and(|b| b.size.height > px(69.5));
+                                let overflow = bounds
+                                    .first()
+                                    .is_some_and(|b| b.size.height > collapsed_height + px(0.5));
                                 let _ = weak.update(cx, |this, cx| {
                                     if this.source == measured_source
                                         && this.source_overflow != overflow
@@ -2590,9 +2778,9 @@ impl PopTranslate {
                             })
                             .id("source-preview")
                             .test_support()
-                            .text_size(px(15.5))
-                            .line_height(px(23.))
-                            .font_weight(FontWeight::MEDIUM)
+                            .text_size(px(SOURCE_FONT_SIZE))
+                            .line_height(px(SOURCE_LINE_HEIGHT))
+                            .font_weight(FontWeight::NORMAL)
                             .text_color(rgb(if self.source.is_empty() {
                                 p.faint
                             } else {
@@ -2708,7 +2896,13 @@ impl PopTranslate {
                     .border_1()
                     .border_color(rgb(p.accent_line))
                     .shadow(card_shadow(p, true))
-                    .child(Textarea::new(&self.source_editor).appearance(false)),
+                    .child(
+                        Textarea::new(&self.source_editor)
+                            .appearance(false)
+                            .text_size(px(BODY_FONT_SIZE))
+                            .line_height(px(BODY_LINE_HEIGHT))
+                            .font_weight(FontWeight::NORMAL),
+                    ),
             )
             .child(
                 div()
@@ -2786,8 +2980,8 @@ impl PopTranslate {
                         .flex_shrink_0()
                         .child(
                             div()
-                                .text_size(px(13.5))
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(11.))
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(rgb(pal.muted))
                                 .child(section_title),
                         )
@@ -2942,23 +3136,25 @@ impl PopTranslate {
                                             div()
                                                 .w_full()
                                                 .min_w_0()
-                                                .font_weight(FontWeight::MEDIUM)
+                                                .font_weight(FontWeight::NORMAL)
                                                 .text_color(rgb(pal.ink))
                                                 .when(i == 0, |d| {
-                                                    d.text_size(px(20.)).line_height(px(32.)).child(
-                                                        gpui_kit::base::SelectableText::new(
+                                                    d.text_size(px(TRANSLATION_FONT_SIZE))
+                                                        .line_height(px(TRANSLATION_LINE_HEIGHT))
+                                                        .child(gpui_kit::base::SelectableText::new(
                                                             "translation-text",
                                                             p.state.result.clone(),
-                                                        ),
-                                                    )
+                                                        ))
                                                 })
                                                 .when(i != 0, |d| {
-                                                    d.text_size(px(17.)).line_height(px(28.)).child(
-                                                        TextView::new(&p.body)
-                                                            .selectable(true)
-                                                            .style(markdown_style(pal))
-                                                            .w_full(),
-                                                    )
+                                                    d.text_size(px(BODY_FONT_SIZE))
+                                                        .line_height(px(BODY_LINE_HEIGHT))
+                                                        .child(
+                                                            TextView::new(&p.body)
+                                                                .selectable(true)
+                                                                .style(markdown_style(pal))
+                                                                .w_full(),
+                                                        )
                                                 }),
                                         )
                                     })
@@ -3293,6 +3489,30 @@ impl PopTranslate {
                             .gap_4()
                             .w_full()
                             .min_w_0()
+                            .when_some(p.pending_reply_scroll, |d, n| {
+                                let weak = cx.entity().downgrade();
+                                let id = p.state.request_id;
+                                d.on_children_prepainted(move |bounds, _, cx| {
+                                    let Some(reply) = bounds.get(n) else {
+                                        return;
+                                    };
+                                    let _ = weak.update(cx, |this, cx| {
+                                        let page = &mut this.pages[i];
+                                        if page.state.request_id != id
+                                            || page.pending_reply_scroll != Some(n)
+                                        {
+                                            return;
+                                        }
+                                        page.pending_reply_scroll = None;
+                                        let mut offset = page.scroll.offset();
+                                        offset.y = (offset.y + page.scroll.bounds().top()
+                                            - reply.top())
+                                            .clamp(-page.scroll.max_offset().y, px(0.));
+                                        page.scroll.set_offset(offset);
+                                        cx.notify();
+                                    });
+                                })
+                            })
                             .with_animation(
                                 ("chat-page-enter", self.tab_epoch),
                                 Animation::new(Duration::from_millis(120))
@@ -3387,6 +3607,7 @@ impl PopTranslate {
 
                                     div()
                                         .id(("message", n))
+                                        .test_support()
                                         .w_full()
                                         .min_w_0()
                                         .flex()
@@ -3541,9 +3762,9 @@ impl PopTranslate {
                                                                 .bg(rgb(pal.accent_soft))
                                                                 .border_1()
                                                                 .border_color(rgb(pal.accent_line))
-                                                                .text_size(px(16.))
+                                                                .text_size(px(14.))
                                                                 .line_height(px(26.))
-                                                                .font_weight(FontWeight::MEDIUM)
+                                                                .font_weight(FontWeight::NORMAL)
                                                                 .text_color(rgb(pal.ink))
                                                                 .child(
                                                                     gpui_kit::base::SelectableText::new(
@@ -3554,9 +3775,9 @@ impl PopTranslate {
                                                         })
                                                         .when(!user, |d| {
                                                             d.w_full()
-                                                                .text_size(px(16.5))
-                                                                .line_height(px(27.))
-                                                                .font_weight(FontWeight::MEDIUM)
+                                                                .text_size(px(BODY_FONT_SIZE))
+                                                                .line_height(px(BODY_LINE_HEIGHT))
+                                                                .font_weight(FontWeight::NORMAL)
                                                                 .text_color(rgb(pal.ink))
                                                                 .child(
                                                                     TextView::new(&row.body)
@@ -3660,22 +3881,15 @@ impl PopTranslate {
                                                                                     e.role == "user"
                                                                                 })
                                                                             {
-                                                                                this.pages[i]
-                                                                                    .cancel();
                                                                                 if let Some((
                                                                                     history,
                                                                                     input,
                                                                                 )) = this.pages[i]
                                                                                     .state
-                                                                                    .replay_from(
+                                                                                    .replay_request(
                                                                                         u, None,
                                                                                     )
                                                                                 {
-                                                                                    this.pages[i]
-                                                                                        .rows
-                                                                                        .truncate(
-                                                                                            u + 1,
-                                                                                        );
                                                                                     let mut r =
                                                                                         this.request(
                                                                                             TABS[i],
@@ -3683,8 +3897,8 @@ impl PopTranslate {
                                                                                     r.history =
                                                                                         history;
                                                                                     r.input = input;
-                                                                                    this.start_request(
-                                                                                        r, cx,
+                                                                                    this.submit_request(
+                                                                                        r, RequestAction::Replay(u), None, cx,
                                                                                     );
                                                                                 }
                                                                             } else if i == 3 {
@@ -4074,13 +4288,13 @@ impl PopTranslate {
                         .flex()
                         .flex_col()
                         .child(
-                            div()
-                                .px(px(8.))
-                                .pt(px(5.))
-                                .pb(px(2.))
-                                .text_size(px(15.5))
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(Textarea::new(&self.composer).appearance(false)),
+                            div().px(px(8.)).pt(px(5.)).pb(px(2.)).child(
+                                Textarea::new(&self.composer)
+                                    .appearance(false)
+                                    .text_size(px(14.))
+                                    .line_height(px(26.))
+                                    .font_weight(FontWeight::NORMAL),
+                            ),
                         )
                         .child(
                             div()
@@ -4220,8 +4434,8 @@ impl PopTranslate {
             .border_1()
             .border_color(rgb(if focused { p.accent_ring } else { p.line }))
             .when(focused, |d| d.shadow(card_shadow(p, true)))
-            .text_size(px(15.5))
-            .font_weight(FontWeight::MEDIUM)
+            .text_size(px(14.))
+            .font_weight(FontWeight::NORMAL)
             .child(
                 div()
                     .w_full()
@@ -4637,8 +4851,8 @@ impl Render for PopTranslate {
             .overflow_hidden()
             .bg(rgb(p.surface))
             .text_color(rgb(p.ink))
-            .text_size(px(15.))
-            .font_weight(FontWeight::MEDIUM)
+            .text_size(px(13.))
+            .font_weight(FontWeight::NORMAL)
             .capture_key_down(cx.listener(|this, event, window, cx| this.key(event, window, cx)))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, _| this.touch()))
             .on_mouse_move(cx.listener(|this, _, _, _| this.touch()))
@@ -4665,6 +4879,7 @@ impl Render for PopTranslate {
                 .child(self.footer(window, cx))
             })
             .child(self.notice_overlay(window, cx))
+            .child(self.upload_confirmation(cx))
     }
 }
 
@@ -4689,10 +4904,87 @@ fn pick_preferred_family(available_lines: &str, preferred: &[&str]) -> Option<St
     None
 }
 
+fn desktop_font_family(description: &str, available_lines: &str) -> Option<String> {
+    // GSettings quotes its Pango font description. Match installed names and
+    // accept only size/style suffixes, preserving names such as "Noto Sans Display".
+    let description = description.trim();
+    let description = description
+        .strip_prefix('\'')
+        .and_then(|s| s.strip_suffix('\''))
+        .or_else(|| {
+            description
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+        })
+        .unwrap_or(description)
+        .to_lowercase();
+    available_lines
+        .lines()
+        .flat_map(|line| line.split(','))
+        .map(str::trim)
+        .filter(|family| !family.is_empty())
+        .filter(|family| {
+            let family = family.to_lowercase();
+            let Some(suffix) = description.strip_prefix(&family) else {
+                return false;
+            };
+            if !suffix.is_empty()
+                && !suffix.starts_with(',')
+                && !suffix.starts_with(char::is_whitespace)
+            {
+                return false;
+            }
+            suffix
+                .trim_start_matches(',')
+                .split_whitespace()
+                .all(|part| {
+                    let size = part.strip_suffix("px").unwrap_or(part).parse::<f32>();
+                    size.is_ok_and(|size| size.is_finite() && size > 0.)
+                        || matches!(
+                            part.replace('-', "").as_str(),
+                            "thin"
+                                | "ultralight"
+                                | "extralight"
+                                | "light"
+                                | "semilight"
+                                | "demilight"
+                                | "book"
+                                | "regular"
+                                | "normal"
+                                | "roman"
+                                | "medium"
+                                | "semibold"
+                                | "demibold"
+                                | "bold"
+                                | "ultrabold"
+                                | "extrabold"
+                                | "heavy"
+                                | "black"
+                                | "ultraheavy"
+                                | "italic"
+                                | "oblique"
+                                | "ultracondensed"
+                                | "extracondensed"
+                                | "condensed"
+                                | "semicondensed"
+                                | "semiexpanded"
+                                | "expanded"
+                                | "extraexpanded"
+                                | "ultraexpanded"
+                                | "smallcaps"
+                        )
+                })
+        })
+        // Prefer the base family over a style-specific alias such as
+        // "Maple Mono NF CN Medium", so bold and italic can use their own faces.
+        .min_by_key(|family| family.len())
+        .map(str::to_owned)
+}
+
 fn resolve_system_fonts(runtime: &tokio::runtime::Handle) -> (Option<String>, Option<String>) {
-    // Prefer a system sans-serif family that actually ships multiple weights
-    // (Medium/Bold). Single-weight CJK fonts such as WenQuanYi Zen Hei collapse
-    // all semibold/bold UI typography to thin Regular glyphs under GPUI.
+    // Respect the desktop's explicit font first. Generic fontconfig matches can
+    // differ between a terminal and a compositor running under another locale.
+    // Without a desktop preference, prefer a family with multiple weights.
     const UI_PREFS: &[&str] = &[
         "Noto Sans CJK SC",
         "Source Han Sans SC",
@@ -4712,16 +5004,51 @@ fn resolve_system_fonts(runtime: &tokio::runtime::Handle) -> (Option<String>, Op
         "Fira Code",
     ];
 
-    let matched = runtime
-        .block_on(desktop::run(
-            "fc-match",
-            &["--format", "%{family}|%{style}", "sans-serif:weight=bold"],
-            None,
-            2,
-        ))
-        .ok()
-        .filter(|out| out.status.success())
-        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned());
+    let (matched, available, desktop_ui, desktop_mono) = runtime.block_on(async {
+        tokio::join!(
+            desktop::run(
+                "fc-match",
+                &["--format", "%{family}|%{style}", "sans-serif:weight=bold"],
+                None,
+                2,
+            ),
+            desktop::run("fc-list", &["--format", "%{family}|%{style}\n"], None, 2),
+            desktop::run(
+                "gsettings",
+                &["get", "org.gnome.desktop.interface", "font-name"],
+                None,
+                2,
+            ),
+            desktop::run(
+                "gsettings",
+                &["get", "org.gnome.desktop.interface", "monospace-font-name"],
+                None,
+                2,
+            ),
+        )
+    });
+    let output_text = |result: anyhow::Result<std::process::Output>| {
+        result
+            .ok()
+            .filter(|out| out.status.success())
+            .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let matched = output_text(matched);
+    let available = output_text(available).unwrap_or_default();
+    let desktop_ui = output_text(desktop_ui);
+    let desktop_mono = output_text(desktop_mono);
+    let families = available
+        .lines()
+        .filter_map(|line| line.split_once('|').map(|(family, _)| family))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let bold_families = available
+        .lines()
+        .filter_map(|line| line.split_once('|'))
+        .filter(|(_, style)| has_bold_style(style))
+        .map(|(family, _)| family)
+        .collect::<Vec<_>>()
+        .join("\n");
 
     let (default_family, has_weights) = matched
         .as_deref()
@@ -4733,29 +5060,45 @@ fn resolve_system_fonts(runtime: &tokio::runtime::Handle) -> (Option<String>, Op
         })
         .unwrap_or((None, false));
 
-    let bold_families = runtime
-        .block_on(desktop::run(
-            "fc-list",
-            &[":weight=bold", "--format", "%{family}\n"],
-            None,
-            2,
-        ))
-        .ok()
-        .filter(|out| out.status.success())
-        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned());
-
-    let ui_font = if has_weights {
-        default_family
-    } else {
-        bold_families
-            .as_deref()
-            .and_then(|lines| pick_preferred_family(lines, UI_PREFS))
-            .or(default_family)
-    };
-    let mono_font = bold_families
+    let ui_font = desktop_ui
         .as_deref()
-        .and_then(|lines| pick_preferred_family(lines, MONO_PREFS));
+        .and_then(|description| desktop_font_family(description, &families))
+        .or_else(|| {
+            if has_weights {
+                default_family
+            } else {
+                pick_preferred_family(&bold_families, UI_PREFS).or(default_family)
+            }
+        });
+    let mono_font = desktop_mono
+        .as_deref()
+        .and_then(|description| desktop_font_family(description, &families))
+        .or_else(|| pick_preferred_family(&bold_families, MONO_PREFS));
     (ui_font, mono_font)
+}
+
+fn start_initial_request(
+    config: &Config,
+    service: &Service,
+    runtime: &tokio::runtime::Handle,
+    source: &str,
+    tab: Tab,
+) -> Option<(Request, RequestTask)> {
+    if !config.has_api_key()
+        || source.trim().is_empty()
+        || source.chars().count() > Request::TEXT_CONFIRMATION_LIMIT
+        || !matches!(tab, Tab::Translate | Tab::Explain)
+    {
+        return None;
+    }
+    let request = Request {
+        tab,
+        source: source.into(),
+        model: config.model.clone(),
+        ..Request::default()
+    };
+    let task = service.start(config.clone(), request.clone(), runtime);
+    Some((request, task))
 }
 
 pub fn run(
@@ -4778,24 +5121,9 @@ pub fn run(
         }
     };
     let service = Service { history };
-    // Translation and explanation already have all their inputs. Start them
-    // before font discovery and GPU/window initialization, retaining early
-    // events for the page instead of sending a duplicate request after mounting.
-    let initial_request = if config.has_api_key()
-        && !source.trim().is_empty()
-        && matches!(tab, Tab::Translate | Tab::Explain)
-    {
-        let request = Request {
-            tab,
-            source: source.clone(),
-            model: config.model.clone(),
-            ..Request::default()
-        };
-        let task = service.start(config.clone(), request.clone(), &runtime);
-        Some((request, task))
-    } else {
-        None
-    };
+    // Short text can start before the window opens. Long text must wait for
+    // the mounted UI to obtain explicit upload confirmation.
+    let initial_request = start_initial_request(&config, &service, &runtime, &source, tab);
     tracing::debug!(
         elapsed_ms = startup.elapsed().as_millis(),
         "startup: backend ready"
@@ -4969,6 +5297,140 @@ mod tests {
         w.update(cx, |_, window, cx| window.render_frame(cx))
             .unwrap();
         (w, app.unwrap(), runtime, d)
+    }
+
+    #[gpui_kit::test]
+    fn long_startup_text_waits_for_confirmation_and_escape_preserves_source(
+        cx: &mut TestAppContext,
+    ) {
+        let (w, app, rt, _d) = mount(cx, 400., 300.);
+        app.update(cx, |s, cx| {
+            s.source = "你".repeat(1001);
+            assert!(
+                start_initial_request(&s.config, &s.service, rt.handle(), &s.source, s.tab)
+                    .is_none()
+            );
+            s.ensure_result(cx);
+            assert_eq!(s.pending_upload.as_ref().unwrap().characters, 1001);
+            assert!(s.pages[0].job.is_none());
+            assert!(!s.pages[0].state.loading);
+        });
+        w.update(cx, |_, window, cx| {
+            window.render_frame(cx);
+            let card = window.find("upload-confirmation-card").bounds();
+            assert!(card.origin.x >= px(0.) && card.origin.y >= px(0.));
+            assert!(card.right() <= px(400.) && card.bottom() <= px(300.));
+            window.click(("tab", 1usize), cx);
+            window.press("enter", cx);
+        })
+        .unwrap();
+        cx.read(|cx| {
+            let s = app.read(cx);
+            assert_eq!(s.tab, Tab::Translate);
+            assert!(s.pending_upload.is_some());
+            assert!(s.pages.iter().all(|page| page.job.is_none()));
+        });
+        w.update(cx, |_, window, cx| window.press("escape", cx))
+            .unwrap();
+        cx.read(|cx| {
+            let s = app.read(cx);
+            assert!(s.pending_upload.is_none());
+            assert_eq!(s.source, "你".repeat(1001));
+            assert!(s.pages.iter().all(|page| page.job.is_none()));
+        });
+    }
+
+    #[gpui_kit::test]
+    fn exactly_one_thousand_characters_do_not_require_confirmation(cx: &mut TestAppContext) {
+        let (_w, app, _rt, _d) = mount(cx, 680., 600.);
+        app.update(cx, |s, cx| {
+            s.source = "你".repeat(1000);
+            s.ensure_result(cx);
+            assert!(s.pending_upload.is_none());
+            assert!(s.pages[0].job.is_some());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn long_chat_draft_is_retained_until_explicit_confirmation(cx: &mut TestAppContext) {
+        let (w, app, _rt, _d) = mount(cx, 400., 600.);
+        let input = "🌏".repeat(1001);
+        w.update(cx, |_, window, cx| {
+            app.update(cx, |s, cx| {
+                s.switch_tab(Tab::Chat, window, cx);
+                s.composer
+                    .update(cx, |v, cx| v.set_value(input.clone(), window, cx));
+                s.send(window, cx);
+                assert!(s.pages[2].state.entries.is_empty());
+                assert!(s.pages[2].job.is_none());
+                assert_eq!(s.composer.read(cx).value().as_str(), input);
+            });
+            window.render_frame(cx);
+            window.click("upload-cancel", cx);
+        })
+        .unwrap();
+        cx.read(|cx| {
+            let s = app.read(cx);
+            assert!(s.pending_upload.is_none());
+            assert_eq!(s.composer.read(cx).value().as_str(), input);
+            assert!(s.pages[2].state.entries.is_empty());
+        });
+        w.update(cx, |_, window, cx| {
+            app.update(cx, |s, cx| s.send(window, cx));
+            window.render_frame(cx);
+            window.click("upload-confirm", cx);
+        })
+        .unwrap();
+        cx.read(|cx| {
+            let s = app.read(cx);
+            assert!(s.pending_upload.is_none());
+            assert!(s.composer.read(cx).value().is_empty());
+            assert_eq!(s.pages[2].state.entries[0].content, input);
+            assert!(s.pages[2].job.is_some());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn cancelling_long_message_edit_and_replay_preserves_existing_replies(cx: &mut TestAppContext) {
+        let (w, app, _rt, _d) = mount(cx, 680., 600.);
+        w.update(cx, |_, window, cx| {
+            app.update(cx, |s, cx| {
+                s.switch_tab(Tab::Chat, window, cx);
+                s.pages[2].state.entries = vec![
+                    Entry::user("你".repeat(1001)),
+                    Entry {
+                        role: "assistant".into(),
+                        content: "原来的回复".into(),
+                        ..Entry::default()
+                    },
+                ];
+                s.pages[2].sync_rows(cx);
+                s.regenerate(cx);
+                assert!(s.pending_upload.is_some());
+                assert_eq!(s.pages[2].state.entries[1].content, "原来的回复");
+                s.cancel_upload(window, cx);
+                s.edit_message(0, window, cx);
+                s.message_editor
+                    .update(cx, |v, cx| v.set_value("新".repeat(1001), window, cx));
+                s.apply_message(window, cx);
+                assert!(s.pending_upload.is_some());
+                assert_eq!(s.pages[2].state.entries[0].content, "你".repeat(1001));
+                assert_eq!(s.pages[2].state.entries[1].content, "原来的回复");
+            });
+            window.press("escape", cx);
+        })
+        .unwrap();
+        cx.read(|cx| {
+            let s = app.read(cx);
+            assert!(s.pending_upload.is_none());
+            assert_eq!(s.editing_message, Some((Tab::Chat, 0)));
+            assert_eq!(
+                s.message_editor.read(cx).value().as_str(),
+                "新".repeat(1001)
+            );
+            assert_eq!(s.pages[2].state.entries[1].content, "原来的回复");
+            assert!(s.pages[2].job.is_none());
+        });
     }
 
     #[gpui_kit::test]
@@ -5306,6 +5768,27 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn short_translation_window_keeps_a_full_output_line_visible(cx: &mut TestAppContext) {
+        let (w, app, _rt, _d) = mount(cx, 400., 300.);
+        app.update(cx, |s, cx| {
+            s.source = "A long source sentence that wraps over several lines. ".repeat(8);
+            s.pages[0].state.result = "译文应当保留完整的一行阅读空间。".repeat(5);
+            cx.notify();
+        });
+        w.update(cx, |_, window, cx| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+            let reading_area = window.find(("result-scroll", 0usize)).bounds();
+            assert!(
+                reading_area.size.height >= px(TRANSLATION_LINE_HEIGHT + 26.),
+                "output line and vertical padding do not fit: {reading_area:?}"
+            );
+            assert!(window.find("footer").bounds().bottom() <= px(301.));
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
     fn source_expansion_uses_wrapped_height_and_preserves_footer(cx: &mut TestAppContext) {
         let (w, app, _rt, _d) = mount(cx, 400., 300.);
         app.update(cx, |s, cx| {
@@ -5325,6 +5808,165 @@ mod tests {
             assert!(window.find("footer").bounds().bottom() <= px(301.));
         })
         .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn streaming_stays_at_start_when_content_outgrows_viewport(cx: &mut TestAppContext) {
+        let (w, app, _rt, _d) = mount(cx, 400., 600.);
+        for i in 0..4 {
+            let mut generation = 0;
+            app.update(cx, |s, cx| {
+                s.tab = TABS[i];
+                generation = s.pages[i].state.begin(i >= 2);
+                s.pages[i].sync_rows(cx);
+                s.on_event(i, generation, Event::Delta("回复开头。\n\n".into()), cx);
+            });
+            cx.run_until_parked();
+            w.update(cx, |_, window, cx| window.render_frame(cx))
+                .unwrap();
+            app.update(cx, |s, cx| {
+                s.on_event(
+                    i,
+                    generation,
+                    Event::Delta("后续段落内容。\n\n".repeat(100)),
+                    cx,
+                );
+            });
+            cx.run_until_parked();
+            w.update(cx, |_, window, cx| {
+                window.render_frame(cx);
+                window.render_frame(cx);
+            })
+            .unwrap();
+            cx.read(|cx| {
+                let page = &app.read(cx).pages[i];
+                assert!(page.scroll.max_offset().y > px(200.), "page {i}");
+                assert_eq!(page.scroll.offset().y, px(0.), "page {i}");
+            });
+        }
+    }
+
+    #[gpui_kit::test]
+    fn streaming_preserves_manual_scroll_even_near_the_bottom(cx: &mut TestAppContext) {
+        let (w, app, _rt, _d) = mount(cx, 400., 600.);
+        for i in 0..4 {
+            let mut generation = 0;
+            app.update(cx, |s, cx| {
+                s.tab = TABS[i];
+                generation = s.pages[i].state.begin(i >= 2);
+                s.pages[i].sync_rows(cx);
+                s.on_event(
+                    i,
+                    generation,
+                    Event::Delta("段落内容。\n\n".repeat(100)),
+                    cx,
+                );
+            });
+            cx.run_until_parked();
+            w.update(cx, |_, window, cx| window.render_frame(cx))
+                .unwrap();
+            let mut chosen_offset = Point::default();
+            app.update(cx, |s, cx| {
+                chosen_offset = point(px(0.), -s.pages[i].scroll.max_offset().y + px(20.));
+                assert!(chosen_offset.y < px(-200.));
+                s.pages[i].scroll.set_offset(chosen_offset);
+                s.on_event(
+                    i,
+                    generation,
+                    Event::Delta("更多段落内容。\n\n".repeat(10)),
+                    cx,
+                );
+            });
+            cx.run_until_parked();
+            w.update(cx, |_, window, cx| {
+                window.render_frame(cx);
+                window.render_frame(cx);
+            })
+            .unwrap();
+            cx.read(|cx| {
+                assert_eq!(
+                    app.read(cx).pages[i].scroll.offset(),
+                    chosen_offset,
+                    "page {i}"
+                )
+            });
+        }
+    }
+
+    #[gpui_kit::test]
+    fn new_results_reset_to_start_and_chat_replies_scroll_into_view_once(cx: &mut TestAppContext) {
+        let (w, app, _rt, _d) = mount(cx, 400., 600.);
+        for i in 0..4 {
+            app.update(cx, |s, cx| {
+                s.tab = TABS[i];
+                let id = s.pages[i].state.begin(i >= 2);
+                s.pages[i].sync_rows(cx);
+                s.on_event(i, id, Event::Delta("之前的回复。\n\n".repeat(100)), cx);
+                s.on_event(i, id, Event::Done, cx);
+            });
+            cx.run_until_parked();
+            w.update(cx, |_, window, cx| window.render_frame(cx))
+                .unwrap();
+            app.update(cx, |s, cx| {
+                s.pages[i].scroll.set_offset(point(px(0.), px(-120.)));
+                let mut request = s.request(TABS[i]);
+                request.input = "新的问题".into();
+                let action = if i >= 2 {
+                    RequestAction::Send
+                } else {
+                    RequestAction::None
+                };
+                s.launch_request(request, action, None, cx);
+                // Drive deterministic events instead of the loopback transport.
+                s.pages[i].receive = None;
+                s.pages[i].job.take().unwrap().abort();
+                let id = s.pages[i].state.request_id;
+                // A fast response can already overflow before its first frame.
+                s.on_event(i, id, Event::Delta("新回复的开头。\n\n".repeat(100)), cx);
+            });
+            cx.run_until_parked();
+            w.update(cx, |_, window, cx| {
+                window.render_frame(cx);
+                window.render_frame(cx);
+            })
+            .unwrap();
+            let mut start_offset = Point::default();
+            cx.read(|cx| {
+                let page = &app.read(cx).pages[i];
+                start_offset = page.scroll.offset();
+                if i < 2 {
+                    assert_eq!(start_offset.y, px(0.), "page {i}");
+                } else {
+                    assert!(start_offset.y < px(-200.), "page {i}");
+                    assert!(
+                        -start_offset.y < page.scroll.max_offset().y - px(200.),
+                        "page {i}: new reply scrolled to its end"
+                    );
+                    assert!(page.pending_reply_scroll.is_none());
+                }
+            });
+            if i >= 2 {
+                w.update(cx, |_, window, _| {
+                    let reply = window.find(("message", 2usize)).bounds();
+                    let viewport = window.find(("chat-scroll", i)).bounds();
+                    assert!(
+                        reply.top() >= viewport.top()
+                            && reply.top() + px(BODY_LINE_HEIGHT) <= viewport.bottom(),
+                        "page {i}: reply {reply:?}, viewport {viewport:?}"
+                    );
+                })
+                .unwrap();
+            }
+            app.update(cx, |s, cx| {
+                let id = s.pages[i].state.request_id;
+                s.on_event(i, id, Event::Delta("后续生成内容。\n\n".repeat(10)), cx);
+                s.on_event(i, id, Event::Done, cx);
+            });
+            cx.run_until_parked();
+            w.update(cx, |_, window, cx| window.render_frame(cx))
+                .unwrap();
+            cx.read(|cx| assert_eq!(app.read(cx).pages[i].scroll.offset(), start_offset));
+        }
     }
 
     #[gpui_kit::test]
@@ -5462,6 +6104,44 @@ Noto Sans CJK SC
             Some("Sarasa Mono SC".to_owned())
         );
         assert_eq!(pick_preferred_family(fc_list, &["Missing Font"]), None);
+    }
+
+    #[test]
+    fn desktop_font_descriptions_preserve_family_names_and_ignore_size_and_style() {
+        let families = "Maple Mono\nMaple Mono NF CN\nMaple Mono NF CN Medium\nNoto Sans\nNoto Sans Display\n文泉驿正黑,WenQuanYi Zen Hei";
+        for description in [
+            "'Maple Mono NF CN Medium 11'",
+            "Maple Mono NF CN, Medium 11",
+            "\"Maple Mono NF CN Bold Italic 10.5\"",
+            "maple mono nf cn 14px",
+        ] {
+            assert_eq!(
+                desktop_font_family(description, families).as_deref(),
+                Some("Maple Mono NF CN"),
+                "description: {description}"
+            );
+        }
+        assert_eq!(
+            desktop_font_family("Noto Sans Display 11", families).as_deref(),
+            Some("Noto Sans Display")
+        );
+        assert_eq!(
+            desktop_font_family("文泉驿正黑 11", families).as_deref(),
+            Some("文泉驿正黑")
+        );
+    }
+
+    #[test]
+    fn unavailable_desktop_fonts_do_not_match_partial_family_names() {
+        let families = "Maple Mono\nMaple Mono NF CN\nNoto Sans";
+        for description in [
+            "",
+            "'Missing Font 11'",
+            "Noto Sans CJK SC 11",
+            "Maple Monolith 12",
+        ] {
+            assert_eq!(desktop_font_family(description, families), None);
+        }
     }
 
     #[gpui_kit::test]

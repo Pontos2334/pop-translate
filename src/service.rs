@@ -167,6 +167,33 @@ fn image_content(text: &str, image: String) -> Value {
     Value::Array(vec![json!({"type":"text","text":text}), part])
 }
 impl Request {
+    pub const TEXT_CONFIRMATION_LIMIT: usize = 1000;
+
+    /// Count the text actually sent, including context and history, but not
+    /// system instructions or the image's base64 representation.
+    pub fn upload_text_chars(&self) -> Result<usize> {
+        let messages = self.messages_with_image(|_| Ok(String::new()))?;
+        Ok(messages
+            .iter()
+            .filter(|message| message["role"] != "system")
+            .map(|message| {
+                let content = &message["content"];
+                if let Some(text) = content.as_str() {
+                    text.chars().count()
+                } else {
+                    content
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|part| part["type"] == "text")
+                        .filter_map(|part| part["text"].as_str())
+                        .map(|text| text.chars().count())
+                        .sum()
+                }
+            })
+            .sum())
+    }
+
     pub fn messages(&self) -> Result<Vec<Value>> {
         self.messages_with_image(encode_image)
     }
@@ -356,6 +383,44 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn upload_text_counts_unicode_characters_and_includes_context_and_history() {
+        let mut request = Request {
+            source: "你".repeat(1000),
+            ..Request::default()
+        };
+        assert_eq!(
+            request.upload_text_chars().unwrap(),
+            Request::TEXT_CONFIRMATION_LIMIT
+        );
+        request.source.push('🌏');
+        assert_eq!(request.upload_text_chars().unwrap(), 1001);
+        request.tab = Tab::Chat;
+        request.include_context = false;
+        request.input = "问".repeat(600);
+        request.history = vec![Message::user("答".repeat(401))];
+        assert_eq!(request.upload_text_chars().unwrap(), 1001);
+        request.include_context = true;
+        assert!(request.upload_text_chars().unwrap() > 2002);
+    }
+
+    #[test]
+    fn upload_text_count_does_not_read_or_count_image_bytes() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("image.png");
+        std::fs::write(&path, b"fixture").unwrap();
+        let image = crate::desktop::Screenshot::existing(path.clone()).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let request = Request {
+            tab: Tab::Vision,
+            first_vision: true,
+            image: Some(image),
+            source: "unused".repeat(1000),
+            ..Request::default()
+        };
+        assert!(request.upload_text_chars().unwrap() < Request::TEXT_CONFIRMATION_LIMIT);
+    }
+
     #[test]
     fn routing_and_languages() {
         assert_eq!(resolve_tab("Hello there", Tab::Auto), Tab::Translate);
