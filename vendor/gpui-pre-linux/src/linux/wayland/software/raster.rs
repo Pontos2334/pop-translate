@@ -103,7 +103,9 @@ impl Rasterizer {
 
     fn quad(&mut self, target: &mut PixmapMut<'_>, quad: &Quad) {
         let area = Area::from(quad.bounds);
-        let clip = Area::from(quad.content_mask.bounds);
+        // GPUI splits rounded quads into a center and edge strips. Use the same
+        // whole-pixel clip for the rectangle fill and the rounded path mask.
+        let clip = Area::from(quad.content_mask.bounds).snap_to_pixel_centers();
         let visible = area.intersect(clip);
         if visible.rect().is_none() {
             return;
@@ -284,13 +286,24 @@ impl Area {
         self.bottom - self.top
     }
 
+    fn snap_to_pixel_centers(self) -> Self {
+        let snap = |edge: f32| (edge - 0.5).ceil();
+        Self {
+            left: snap(self.left),
+            top: snap(self.top),
+            right: snap(self.right),
+            bottom: snap(self.bottom),
+        }
+    }
+
     fn pixels(self, target: &mut PixmapMut<'_>, mut paint: impl FnMut(f32, f32, &mut [u8])) {
         let width = target.width() as usize;
         let height = target.height() as usize;
-        let left = ((self.left - 0.5).ceil() as usize).min(width);
-        let right = ((self.right - 0.5).ceil() as usize).min(width);
-        let top = ((self.top - 0.5).ceil() as usize).min(height);
-        let bottom = ((self.bottom - 0.5).ceil() as usize).min(height);
+        let visible = self.snap_to_pixel_centers();
+        let left = (visible.left as usize).min(width);
+        let right = (visible.right as usize).min(width);
+        let top = (visible.top as usize).min(height);
+        let bottom = (visible.bottom as usize).min(height);
         if left >= right {
             return;
         }
@@ -599,4 +612,61 @@ impl Sprite {
 
 fn coordinates(point: Point<f32>) -> [f32; 2] {
     [point.x, point.y]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{ContentMask, point, rgb};
+    use tiny_skia::Pixmap;
+
+    #[test]
+    fn split_rounded_quad_matches_unsplit_fill() {
+        let mask = |left, top, right, bottom| ContentMask {
+            bounds: Bounds::from_corners(
+                point(ScaledPixels(left), ScaledPixels(top)),
+                point(ScaledPixels(right), ScaledPixels(bottom)),
+            ),
+        };
+        let content_mask = mask(0., 0., 60., 32.);
+        let quad = Quad {
+            bounds: content_mask.bounds,
+            content_mask,
+            background: rgb(0x59328a).into(),
+            corner_radii: Corners::all(ScaledPixels(8.)),
+            ..Default::default()
+        };
+        let mut rasterizer = Rasterizer::default();
+        let mut unsplit = Pixmap::new(60, 32).unwrap();
+        rasterizer.quad(&mut unsplit.as_mut(), &quad);
+
+        let mut split = Pixmap::new(60, 32).unwrap();
+        rasterizer.quad(
+            &mut split.as_mut(),
+            &Quad {
+                content_mask: mask(7.25, 2.75, 52.75, 29.25),
+                corner_radii: Corners::default(),
+                ..quad
+            },
+        );
+        for content_mask in [
+            mask(0., 0., 60., 2.75),
+            mask(0., 29.25, 60., 32.),
+            mask(0., 2.75, 7.25, 29.25),
+            mask(52.75, 2.75, 60., 29.25),
+        ] {
+            rasterizer.quad(
+                &mut split.as_mut(),
+                &Quad {
+                    content_mask,
+                    ..quad
+                },
+            );
+        }
+
+        assert!(
+            split.data() == unsplit.data(),
+            "split fill changed pixel coverage"
+        );
+    }
 }
