@@ -3,7 +3,7 @@ use crate::{
     cli::Tab,
     config::Config,
     desktop::{self, Screenshot},
-    history::History,
+    history::{History, HistoryEntry},
     screenshot_preview,
     service::{Request, RequestTask, Service},
     state::{Entry, PageState},
@@ -816,6 +816,15 @@ struct PendingUpload {
     characters: usize,
 }
 
+struct HistoryPanel {
+    previous_focus: Option<FocusHandle>,
+    entries: Option<anyhow::Result<Vec<HistoryEntry>>>,
+    selected: Option<usize>,
+    list_scroll: UniformListScrollHandle,
+    detail_scroll: ScrollHandle,
+    _load: Task<()>,
+}
+
 pub struct PopTranslate {
     config: Config,
     directory: PathBuf,
@@ -838,6 +847,7 @@ pub struct PopTranslate {
     editing_source: bool,
     editing_message: Option<(Tab, usize)>,
     show_settings: bool,
+    history_panel: Option<HistoryPanel>,
     show_help: bool,
     show_theme_picker: bool,
     theme: ThemePreset,
@@ -1057,6 +1067,7 @@ impl PopTranslate {
         });
         let this = Self {
             show_settings: !config.has_api_key(),
+            history_panel: None,
             config,
             directory,
             service,
@@ -1174,7 +1185,7 @@ impl PopTranslate {
         self.notice = Some(text);
         if let Some(delay) = auto_dismiss {
             cx.spawn(async move |weak, cx| {
-                smol::Timer::after(delay).await;
+                cx.background_executor().timer(delay).await;
                 let _ = weak.update(cx, |this, cx| {
                     if this.notice_seq == seq {
                         this.notice = None;
@@ -1197,7 +1208,9 @@ impl PopTranslate {
         let seq = self.copied_seq;
         self.copied_tag = Some(tag.into());
         cx.spawn(async move |weak, cx| {
-            smol::Timer::after(Duration::from_millis(1600)).await;
+            cx.background_executor()
+                .timer(Duration::from_millis(1600))
+                .await;
             let _ = weak.update(cx, |this, cx| {
                 if this.copied_seq == seq {
                     this.copied_tag = None;
@@ -1212,7 +1225,63 @@ impl PopTranslate {
         self.copied_tag.as_deref() == Some(tag)
     }
 
+    fn toggle_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.touch();
+        if self.history_panel.is_some() {
+            self.close_history(window, cx);
+            return;
+        }
+
+        let history = self.service.history.clone();
+        let load = cx.background_spawn(async move {
+            history
+                .ok_or_else(|| anyhow::anyhow!("历史记录数据库不可用"))?
+                .recent()
+        });
+        let task = cx.spawn(async move |weak, cx| {
+            let entries = load.await;
+            let _ = weak.update(cx, |this, cx| {
+                if let Some(panel) = &mut this.history_panel {
+                    panel.entries = Some(entries);
+                    cx.notify();
+                }
+            });
+        });
+        self.history_panel = Some(HistoryPanel {
+            previous_focus: window.focused(cx),
+            entries: None,
+            selected: None,
+            list_scroll: UniformListScrollHandle::new(),
+            detail_scroll: ScrollHandle::new(),
+            _load: task,
+        });
+        self.show_help = false;
+        self.show_theme_picker = false;
+        self.focus.focus(window, cx);
+        cx.notify();
+    }
+
+    fn close_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(panel) = self.history_panel.take() {
+            if let Some(focus) = panel.previous_focus {
+                focus.focus(window, cx);
+            }
+            cx.notify();
+        }
+    }
+
+    fn history_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(panel) = &mut self.history_panel
+            && panel.selected.take().is_some()
+        {
+            cx.notify();
+        } else {
+            self.close_history(window, cx);
+        }
+    }
+
     fn switch_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_history(window, cx);
         if self.show_settings && self.config.has_api_key() {
             self.show_settings = false;
             if self.tab == tab {
@@ -1268,6 +1337,7 @@ impl PopTranslate {
                 let _ = weak.update(cx, |this, cx| {
                     if this.tab == tab
                         && !this.show_settings
+                        && this.history_panel.is_none()
                         && !this.editing_source
                         && this.editing_message.is_none()
                         && (this.composer.read(cx).focus_handle(cx).is_focused(window)
@@ -1860,6 +1930,14 @@ impl PopTranslate {
             cx.stop_propagation();
             return;
         }
+        if self.history_panel.is_some() {
+            if k == "escape" {
+                self.history_back(window, cx);
+                window.prevent_default();
+                cx.stop_propagation();
+            }
+            return;
+        }
         if k == "escape" {
             if self.capturing {
                 return;
@@ -1979,7 +2057,8 @@ fn coalesce_events(first: Event, rx: &async_channel::Receiver<Event>) -> (Vec<Ev
 impl PopTranslate {
     fn header(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
-        let narrow = window.viewport_size().width < px(500.);
+        let narrow = window.viewport_size().width < px(600.);
+        let show_history = self.history_panel.is_some();
         let active_ix = index(self.tab);
         let pill = self.tab_rects.map(|rects| {
             let (target_left, target_width) = rects[active_ix];
@@ -1994,9 +2073,9 @@ impl PopTranslate {
         div()
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(if narrow { px(5.) } else { px(8.) })
             .h(px(50.))
-            .px(if narrow { px(10.) } else { px(12.) })
+            .px(if narrow { px(8.) } else { px(12.) })
             .flex_shrink_0()
             .border_b_1()
             .border_color(rgb(p.line))
@@ -2033,13 +2112,13 @@ impl PopTranslate {
                     .border_1()
                     .border_color(rgb(p.line))
                     .flex_shrink_0()
-                    .when(self.show_settings, |d| d.opacity(0.68))
+                    .when(self.show_settings || show_history, |d| d.opacity(0.68))
                     .child(
                         div()
                             .relative()
                             .flex()
                             .items_center()
-                            .when(!self.show_settings, |d| {
+                            .when(!self.show_settings && !show_history, |d| {
                                 d.when_some(pill, |d, (pill_left, pill_width)| {
                                     d.when(pill_width > px(0.), |d| {
                                         d.child(
@@ -2102,9 +2181,9 @@ impl PopTranslate {
                                             .justify_center()
                                             .gap(px(5.))
                                             .h(px(30.))
-                                            .px(if narrow { px(7.) } else { px(11.) })
+                                            .px(if narrow { px(5.) } else { px(11.) })
                                             .rounded(px(7.))
-                                            .when(active && !has_rects, |d| {
+                                            .when(active && !has_rects && !show_history, |d| {
                                                 d.bg(rgb(p.surface))
                                                     .border_1()
                                                     .border_color(rgb(p.accent_line))
@@ -2180,7 +2259,8 @@ impl PopTranslate {
                                 false,
                             )
                             .tooltip(tooltip_with_key("切换主题配色", None))
-                            .on_click(cx.listener(|this, _, _, cx| {
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.close_history(window, cx);
                                 this.show_theme_picker = !this.show_theme_picker;
                                 if this.show_theme_picker {
                                     this.show_help = false;
@@ -2205,16 +2285,26 @@ impl PopTranslate {
                             .test_support(),
                     )
                     .child(
+                        header_icon_btn(p, "history", IconName::Clock, show_history, false)
+                            .tooltip(tooltip_with_key("历史记录", None))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_history(window, cx);
+                            }))
+                            .test_support(),
+                    )
+                    .child(
                         header_icon_btn(
                             p,
                             "settings",
                             IconName::Settings,
-                            self.show_settings,
+                            self.show_settings && !show_history,
                             false,
                         )
                         .tooltip(tooltip_with_key("设置", None))
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.show_settings = !this.show_settings;
+                            let was_browsing = this.history_panel.is_some();
+                            this.close_history(window, cx);
+                            this.show_settings = was_browsing || !this.show_settings;
                             if this.show_settings {
                                 this.show_theme_picker = false;
                                 this.view_epoch = this.view_epoch.wrapping_add(1);
@@ -2230,7 +2320,8 @@ impl PopTranslate {
                     .child(
                         header_icon_btn(p, "help", IconName::Keyboard, self.show_help, false)
                             .tooltip(tooltip_with_key("快捷键", None))
-                            .on_click(cx.listener(|this, _, _, cx| {
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.close_history(window, cx);
                                 this.show_help = !this.show_help;
                                 if this.show_help {
                                     this.show_theme_picker = false;
@@ -4444,6 +4535,286 @@ impl PopTranslate {
             )
     }
 
+    fn history_view(&self, panel: &HistoryPanel, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let entries = panel.entries.as_ref().and_then(|r| r.as_ref().ok());
+        let selected = panel
+            .selected
+            .and_then(|i| entries.and_then(|rows| rows.get(i)));
+        let status = match &panel.entries {
+            None => Some("正在读取历史记录…"),
+            Some(Err(_)) => Some("无法读取历史记录"),
+            Some(Ok(rows)) if rows.is_empty() => Some("暂无历史记录"),
+            _ => None,
+        };
+        div()
+            .id("history-view")
+            .test_support()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_shrink_0()
+                    .gap_2()
+                    .h(px(48.))
+                    .px_4()
+                    .border_b_1()
+                    .border_color(rgb(p.line))
+                    .child(
+                        header_icon_btn(p, "history-back", IconName::ArrowLeft, false, false)
+                            .tooltip(tooltip_with_key(
+                                if selected.is_some() {
+                                    "返回历史记录"
+                                } else {
+                                    "关闭历史记录"
+                                },
+                                Some("escape"),
+                            ))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.history_back(window, cx);
+                            }))
+                            .test_support(),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(px(15.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(if selected.is_some() {
+                                "记录详情"
+                            } else {
+                                "历史记录"
+                            }),
+                    )
+                    .when_some(selected, |d, entry| {
+                        d.child(
+                            div()
+                                .ml_auto()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(12.))
+                                .text_color(rgb(p.muted))
+                                .child(if entry.model.is_empty() {
+                                    entry.last_used.clone()
+                                } else {
+                                    format!("{} · {}", entry.last_used, entry.model)
+                                }),
+                        )
+                    }),
+            )
+            .when_some(status, |d, message| {
+                d.child(
+                    div()
+                        .id("history-status")
+                        .test_support()
+                        .flex()
+                        .flex_1()
+                        .items_center()
+                        .justify_center()
+                        .text_color(rgb(p.muted))
+                        .child(message),
+                )
+            })
+            .when_some(selected, |d, entry| {
+                d.child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_hidden()
+                        .child(
+                            div()
+                                .id("history-detail")
+                                .test_support()
+                                .size_full()
+                                .overflow_y_scroll()
+                                .track_scroll(&panel.detail_scroll)
+                                .p_4()
+                                .flex()
+                                .flex_col()
+                                .gap_4()
+                                .child(self.history_text(
+                                    "原文",
+                                    "history-source",
+                                    &entry.source,
+                                    cx,
+                                ))
+                                .child(self.history_text(
+                                    "结果",
+                                    "history-result",
+                                    &entry.result,
+                                    cx,
+                                )),
+                        )
+                        .vertical_scrollbar(&panel.detail_scroll),
+                )
+            })
+            .when(selected.is_none() && status.is_none(), |d| {
+                let count = entries.map_or(0, Vec::len);
+                d.child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_hidden()
+                        .child(
+                            uniform_list(
+                                "history-list",
+                                count,
+                                cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                                    let Some(entries) = this
+                                        .history_panel
+                                        .as_ref()
+                                        .and_then(|panel| panel.entries.as_ref())
+                                        .and_then(|entries| entries.as_ref().ok())
+                                    else {
+                                        return Vec::new();
+                                    };
+                                    range
+                                        .map(|i| this.history_row(i, &entries[i], cx))
+                                        .collect()
+                                }),
+                            )
+                            .size_full()
+                            .track_scroll(&panel.list_scroll),
+                        )
+                        .vertical_scrollbar(&panel.list_scroll),
+                )
+            })
+    }
+
+    fn history_row(&self, i: usize, entry: &HistoryEntry, cx: &Context<Self>) -> AnyElement {
+        let p = self.palette();
+        let preview = |text: &str| {
+            text.trim()
+                .chars()
+                .take(180)
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .collect::<String>()
+        };
+        div()
+            .id(("history-row", i))
+            .test_support()
+            .w_full()
+            .h(px(68.))
+            .px_4()
+            .flex()
+            .items_center()
+            .gap_3()
+            .border_b_1()
+            .border_color(rgb(p.line_soft))
+            .cursor_pointer()
+            .hover(move |s| s.bg(rgb(p.canvas)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(panel) = &mut this.history_panel {
+                    panel.selected = Some(i);
+                    panel.detail_scroll.set_offset(Point::default());
+                    cx.notify();
+                }
+            }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(preview(&entry.source)),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_color(rgb(p.ink_soft))
+                            .child(preview(&entry.result)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_size(px(11.))
+                    .text_color(rgb(p.muted))
+                    .child(entry.last_used.clone()),
+            )
+            .child(
+                Icon::new(IconName::ChevronRight)
+                    .size(px(14.))
+                    .text_color(rgb(p.muted)),
+            )
+            .into_any_element()
+    }
+
+    fn history_text(
+        &self,
+        label: &'static str,
+        tag: &'static str,
+        text: &str,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        let p = self.palette();
+        let text: SharedString = text.to_owned().into();
+        let copied = self.is_copied(tag);
+        div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(label)
+                    .child(
+                        quiet_action_pill(
+                            p,
+                            tag,
+                            if copied {
+                                IconName::Check
+                            } else {
+                                IconName::Copy
+                            },
+                            None,
+                            false,
+                            copied,
+                            false,
+                        )
+                        .tooltip(tooltip_with_key(
+                            if tag == "history-source" {
+                                "复制原文"
+                            } else {
+                                "复制结果"
+                            },
+                            None,
+                        ))
+                        .on_click(cx.listener({
+                            let text = text.clone();
+                            move |this, _, _, cx| this.copy(text.to_string(), tag, cx)
+                        })),
+                    ),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .rounded(px(8.))
+                    .bg(rgb(p.source_bg))
+                    .px_3()
+                    .py_2()
+                    .line_height(px(22.))
+                    .child(text),
+            )
+    }
+
     fn settings_view(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let narrow = window.viewport_size().width < px(500.);
@@ -4859,25 +5230,32 @@ impl Render for PopTranslate {
             .child(self.header(window, cx))
             .child(self.theme_drawer(window, cx))
             .child(self.help_drawer(window, cx))
-            .when(self.show_settings, |d| {
+            .when_some(self.history_panel.as_ref(), |d, panel| {
+                d.child(self.history_view(panel, cx))
+            })
+            .when(self.history_panel.is_none() && self.show_settings, |d| {
                 d.child(self.settings_view(window, cx))
             })
-            .when(!self.show_settings && self.editing_source, |d| {
-                d.child(self.source_edit_view(cx))
-            })
-            .when(!self.show_settings && !self.editing_source, |d| {
-                d.when(matches!(self.tab, Tab::Translate | Tab::Explain), |d| {
-                    d.child(self.source_block(window, cx))
-                        .child(self.result_view(window, cx))
-                })
-                .when(self.tab == Tab::Vision, |d| {
-                    d.child(self.attachment(window, cx))
-                })
-                .when(matches!(self.tab, Tab::Chat | Tab::Vision), |d| {
-                    d.child(self.conversation(window, cx))
-                })
-                .child(self.footer(window, cx))
-            })
+            .when(
+                self.history_panel.is_none() && !self.show_settings && self.editing_source,
+                |d| d.child(self.source_edit_view(cx)),
+            )
+            .when(
+                self.history_panel.is_none() && !self.show_settings && !self.editing_source,
+                |d| {
+                    d.when(matches!(self.tab, Tab::Translate | Tab::Explain), |d| {
+                        d.child(self.source_block(window, cx))
+                            .child(self.result_view(window, cx))
+                    })
+                    .when(self.tab == Tab::Vision, |d| {
+                        d.child(self.attachment(window, cx))
+                    })
+                    .when(matches!(self.tab, Tab::Chat | Tab::Vision), |d| {
+                        d.child(self.conversation(window, cx))
+                    })
+                    .child(self.footer(window, cx))
+                },
+            )
             .child(self.notice_overlay(window, cx))
             .child(self.upload_confirmation(cx))
     }
@@ -5611,6 +5989,46 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn history_opens_a_cached_record_and_returns_to_the_active_page(cx: &mut TestAppContext) {
+        let (w, app, _rt, d) = mount(cx, 400., 300.);
+        let history = History::open(d.path()).unwrap();
+        history
+            .save("Archived source", "历史译文", "test-model", "translate:v2")
+            .unwrap();
+        app.update(cx, |s, _| {
+            s.service.history = Some(Arc::new(history));
+            s.source = "Current source".into();
+            s.pages[0].state.begin(false);
+        });
+        w.update(cx, |_, window, cx| {
+            assert!(window.find("close").bounds().right() <= px(400.));
+            window.click("history", cx);
+        })
+        .unwrap();
+
+        cx.run_until_parked();
+
+        w.update(cx, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.find(("history-row", 0usize)).bounds().size.width >= px(399.));
+            window.click(("history-row", 0usize), cx);
+            window.render_frame(cx);
+            assert!(window.find("history-detail").bounds().size.height > px(100.));
+            window.press("escape", cx);
+            window.render_frame(cx);
+            assert!(window.find(("history-row", 0usize)).bounds().size.height > px(0.));
+            window.press("escape", cx);
+        })
+        .unwrap();
+        cx.read(|cx| {
+            let s = app.read(cx);
+            assert!(s.history_panel.is_none());
+            assert_eq!(s.source, "Current source");
+            assert!(s.pages[0].state.loading);
+        });
+    }
+
+    #[gpui_kit::test]
     fn model_enter_commits_without_sending_chat_draft(cx: &mut TestAppContext) {
         let (w, app, _rt, _d) = mount(cx, 400., 600.);
         w.update(cx, |_, window, cx| {
@@ -5719,6 +6137,8 @@ mod tests {
             IconName::Link2,
             IconName::Palette,
             IconName::Pin,
+            IconName::Clock,
+            IconName::ArrowLeft,
             IconName::Settings,
             IconName::Keyboard,
             IconName::X,
