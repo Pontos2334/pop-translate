@@ -1925,6 +1925,15 @@ impl PopTranslate {
         if self.pending_upload.is_some() {
             if k == "escape" {
                 self.cancel_upload(window, cx);
+            } else if k == "enter"
+                && !modifiers.shift
+                && !modifiers.control
+                && !modifiers.alt
+                && !modifiers.platform
+            {
+                // The upload gate must not require the mouse: plain Enter
+                // confirms the pending request just like the primary button.
+                self.confirm_upload(window, cx);
             }
             window.prevent_default();
             cx.stop_propagation();
@@ -2554,7 +2563,7 @@ impl PopTranslate {
                                 .text_size(px(14.))
                                 .text_color(rgb(p.ink_soft))
                                 .child(format!(
-                                    "即将向模型发送 {} 字（含上下文及对话历史），超过 {} 字。确认后才会上传。",
+                                    "即将向模型发送 {} 字（含上下文及对话历史），超过 {} 字。确认后才会上传。按 Enter 确认，Esc 取消。",
                                     pending.characters, Request::TEXT_CONFIRMATION_LIMIT
                                 )),
                         )
@@ -5699,7 +5708,7 @@ mod tests {
             assert!(card.origin.x >= px(0.) && card.origin.y >= px(0.));
             assert!(card.right() <= px(400.) && card.bottom() <= px(300.));
             window.click(("tab", 1usize), cx);
-            window.press("enter", cx);
+            window.press("s", cx);
         })
         .unwrap();
         cx.read(|cx| {
@@ -5715,6 +5724,28 @@ mod tests {
             assert!(s.pending_upload.is_none());
             assert_eq!(s.source, "你".repeat(1001));
             assert!(s.pages.iter().all(|page| page.job.is_none()));
+        });
+    }
+
+    #[gpui_kit::test]
+    fn long_text_confirmation_accepts_enter(cx: &mut TestAppContext) {
+        let (w, app, _rt, _d) = mount(cx, 400., 300.);
+        app.update(cx, |s, cx| {
+            s.source = "你".repeat(1001);
+            s.ensure_result(cx);
+            assert!(s.pending_upload.is_some());
+            assert!(s.pages[0].job.is_none());
+        });
+        w.update(cx, |_, window, cx| {
+            window.render_frame(cx);
+            window.press("enter", cx);
+        })
+        .unwrap();
+        cx.read(|cx| {
+            let s = app.read(cx);
+            assert!(s.pending_upload.is_none());
+            assert!(s.pages[0].job.is_some());
+            assert!(s.pages[0].state.loading);
         });
     }
 
