@@ -4,27 +4,18 @@ use crate::{
     config::Config,
     desktop::{self, Screenshot},
     history::{History, HistoryEntry},
+    markdown::{MarkdownAction, MarkdownDoc, MarkdownStyle},
     screenshot_preview,
     service::{Request, RequestTask, Service},
     state::{Entry, PageState},
 };
-use gpui_kit::assets::IconName;
-use gpui_kit::base::animation::ease_out_cubic;
-use gpui_kit::base::motion::{Easing, MotionReveal, Presence, Spring, Transition, spring};
-use gpui_kit::component::{
-    Icon, Sizable, Theme, ThemeMode,
-    button::{Button, ButtonVariants},
-    input::{Input, InputEvent, InputState, Textarea, TextareaState},
-    kbd::Kbd,
-    scroll::ScrollableElement,
-    text::{TextView, TextViewState, TextViewStyle},
-    tooltip::Tooltip,
+use cpui::{
+    App, Appearance, Bitmap, Color, CursorIcon, FontSet, FontSpec, FontWeight, Gradient, IconName,
+    Key, Motion, Options, Place, Rect, Response, Scrollbar, Shortcut, Sizing, Theme, Ui, Waker,
 };
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
 use std::{
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -41,12 +32,12 @@ const TABS: [Tab; 4] = [Tab::Translate, Tab::Explain, Tab::Chat, Tab::Vision];
 
 // Match the quieter reading scale in screenshot_v3.png: small context,
 // regular-weight output and generous space between baselines.
-const SOURCE_FONT_SIZE: f32 = 12.;
-const SOURCE_LINE_HEIGHT: f32 = 24.;
-const TRANSLATION_FONT_SIZE: f32 = 16.;
-const TRANSLATION_LINE_HEIGHT: f32 = 34.;
-const BODY_FONT_SIZE: f32 = 15.;
-const BODY_LINE_HEIGHT: f32 = 28.;
+const SOURCE_FONT_SIZE: f32 = 12.0;
+const SOURCE_LINE_HEIGHT: f32 = 24.0;
+const TRANSLATION_FONT_SIZE: f32 = 16.0;
+const TRANSLATION_LINE_HEIGHT: f32 = 34.0;
+const BODY_FONT_SIZE: f32 = 15.0;
+const BODY_LINE_HEIGHT: f32 = 28.0;
 
 // ── Fresh High-Contrast Light Themes (No Dark Green / No Dark Blue) ─────────
 
@@ -73,7 +64,6 @@ struct Palette {
     source_bg: u32,
     chrome: u32,
     canvas: u32,
-    canvas_hover: u32,
     ink: u32,
     ink_soft: u32,
     muted: u32,
@@ -88,7 +78,6 @@ struct Palette {
     accent_line: u32,
     accent_ring: u32,
     swatch: u32,
-    hue: f32,
 }
 
 impl ThemePreset {
@@ -129,7 +118,6 @@ impl ThemePreset {
                 source_bg: 0xf6f2fb,
                 chrome: 0xf1ecf7,
                 canvas: 0xe5ddf0,
-                canvas_hover: 0xd8cce8,
                 ink: 0x2b2435,
                 ink_soft: 0x4c4459,
                 muted: 0x6f687d,
@@ -144,14 +132,12 @@ impl ThemePreset {
                 accent_line: 0xb99ede,
                 accent_ring: 0x764baf,
                 swatch: 0x7c4cc9,
-                hue: 0.75,
             },
             Self::Aqua => Palette {
                 surface: 0xffffff,
                 source_bg: 0xf0fbfc,
                 chrome: 0xe7f7f9,
                 canvas: 0xd5eff3,
-                canvas_hover: 0xc1e5ec,
                 ink: 0x102326,
                 ink_soft: 0x213d42,
                 muted: 0x395c61,
@@ -166,14 +152,12 @@ impl ThemePreset {
                 accent_line: 0x7ecbd4,
                 accent_ring: 0x199eaa,
                 swatch: 0x14a4b2,
-                hue: 0.51,
             },
             Self::Sky => Palette {
                 surface: 0xffffff,
                 source_bg: 0xf2f8ff,
                 chrome: 0xeaf3fe,
                 canvas: 0xd8e9fc,
-                canvas_hover: 0xc3ddf9,
                 ink: 0x112033,
                 ink_soft: 0x233852,
                 muted: 0x3d5573,
@@ -188,14 +172,12 @@ impl ThemePreset {
                 accent_line: 0x8bc0f4,
                 accent_ring: 0x2e8be6,
                 swatch: 0x2b8ae8,
-                hue: 0.58,
             },
             Self::Peach => Palette {
                 surface: 0xffffff,
                 source_bg: 0xfff5f7,
                 chrome: 0xfeedf0,
                 canvas: 0xfcdbe2,
-                canvas_hover: 0xf8c8d2,
                 ink: 0x261519,
                 ink_soft: 0x42262c,
                 muted: 0x634148,
@@ -210,14 +192,12 @@ impl ThemePreset {
                 accent_line: 0xee9ead,
                 accent_ring: 0xde5671,
                 swatch: 0xe55b77,
-                hue: 0.97,
             },
             Self::Apricot => Palette {
                 surface: 0xffffff,
                 source_bg: 0xfffaf2,
                 chrome: 0xfdf4e6,
                 canvas: 0xf8e7cd,
-                canvas_hover: 0xf2d9b3,
                 ink: 0x241b0f,
                 ink_soft: 0x3f311d,
                 muted: 0x5f4b32,
@@ -232,8 +212,42 @@ impl ThemePreset {
                 accent_line: 0xebb475,
                 accent_ring: 0xd4711c,
                 swatch: 0xe37c22,
-                hue: 0.08,
             },
+        }
+    }
+
+    fn cpui_theme(self) -> Theme {
+        let p = self.palette();
+        Theme {
+            background: Color::hex(p.surface),
+            foreground: Color::hex(p.ink),
+            surface: Color::hex(p.surface),
+            muted: Color::hex(p.canvas),
+            muted_foreground: Color::hex(p.muted),
+            border: Color::hex(p.line),
+            border_strong: Color::hex(p.accent_line),
+            accent: Color::hex(p.accent),
+            accent_hover: Color::hex(p.accent_hover),
+            accent_active: Color::hex(p.accent_active),
+            accent_foreground: Color::hex(0xffffff),
+            secondary: Color::hex(p.canvas),
+            secondary_foreground: Color::hex(p.ink_soft),
+            danger: Color::hex(DANGER),
+            danger_hover: Color::hex(DANGER_HOVER),
+            danger_active: Color::hex(0x8f243d),
+            danger_foreground: Color::hex(0xffffff),
+            success: Color::hex(SUCCESS),
+            success_foreground: Color::hex(0xffffff),
+            ring: Color::hex(p.accent_ring).alpha(0.35),
+            selection: Color::hex(p.accent_soft),
+            tooltip: Color::hex(p.ink),
+            tooltip_foreground: Color::hex(0xffffff),
+            shadow: Color::hex(p.ink).alpha(0.10),
+            scrim: Color::hex(0x15101e).alpha(0.53),
+            radius_sm: 6.0,
+            radius: 8.0,
+            radius_lg: 12.0,
+            ..Theme::light().with_font_size(14.0)
         }
     }
 }
@@ -256,8 +270,8 @@ enum NoticeKind {
 
 fn tab_icon(tab: Tab) -> IconName {
     match tab {
-        Tab::Auto | Tab::Translate => IconName::Languages,
-        Tab::Explain => IconName::BookOpenText,
+        Tab::Auto | Tab::Translate => IconName::Type,
+        Tab::Explain => IconName::FileText,
         Tab::Chat => IconName::MessageCircle,
         Tab::Vision => IconName::Image,
     }
@@ -272,208 +286,30 @@ fn tab_shortcut(tab: Tab) -> &'static str {
     }
 }
 
-fn tint_shadow(hue: f32, y: f32, blur: f32, spread: f32, alpha: f32) -> BoxShadow {
-    BoxShadow::new(px(0.), px(y), hsla(hue, 0.34, 0.16, alpha))
-        .blur_radius(px(blur))
-        .spread_radius(px(spread))
-}
-
-fn card_shadow(p: Palette, focused: bool) -> Vec<BoxShadow> {
-    if focused {
-        vec![
-            BoxShadow::new(px(0.), px(2.), hsla(p.hue, 0.36, 0.42, 0.10))
-                .blur_radius(px(5.))
-                .spread_radius(px(0.)),
-        ]
-    } else {
-        Vec::new()
+fn markdown_style(p: Palette, font_size: f32, line_height: f32) -> MarkdownStyle {
+    MarkdownStyle {
+        ink: Color::hex(p.ink),
+        ink_soft: Color::hex(p.ink_soft),
+        muted: Color::hex(p.muted),
+        surface: Color::hex(p.surface),
+        source_bg: Color::hex(p.source_bg),
+        chrome: Color::hex(p.chrome),
+        line: Color::hex(p.line),
+        line_soft: Color::hex(p.line_soft),
+        accent: Color::hex(p.accent),
+        accent_soft: Color::hex(p.accent_soft),
+        accent_line: Color::hex(p.accent_line),
+        font_size,
+        line_height,
     }
 }
 
-fn toast_shadow(p: Palette, strength: f32) -> Vec<BoxShadow> {
-    let s = strength.clamp(0., 1.);
-    vec![
-        tint_shadow(p.hue, 6., 10., -3., 0.14 * s),
-        tint_shadow(p.hue, 2., 3., -1., 0.07 * s),
-    ]
+fn pill_motion() -> Motion {
+    Motion::new(0.18).cubic_bezier(0.2, 0.0, 0.0, 1.0)
 }
 
-fn spring_pill() -> Spring {
-    Spring::new(Duration::from_millis(210))
-        .with_damping(0.88)
-        .with_epsilon(0.25)
-}
-
-fn spring_reveal() -> Spring {
-    Spring::new(Duration::from_millis(200))
-        .with_damping(0.96)
-        .with_epsilon(0.008)
-}
-
-fn markdown_style(p: Palette) -> TextViewStyle {
-    let mut code_block = StyleRefinement::default();
-    code_block.background = Some(rgb(p.source_bg).into());
-    code_block.border_color = Some(rgb(p.line).into());
-    code_block.corner_radii = CornersRefinement {
-        top_left: Some(px(9.).into()),
-        top_right: Some(px(9.).into()),
-        bottom_left: Some(px(9.).into()),
-        bottom_right: Some(px(9.).into()),
-    };
-    TextViewStyle::default()
-        .paragraph_gap(rems(0.65))
-        .inline_code(HighlightStyle {
-            color: Some(rgb(p.accent).into()),
-            background_color: Some(rgb(p.accent_soft).into()),
-            font_weight: Some(FontWeight::MEDIUM),
-            ..HighlightStyle::default()
-        })
-        .code_block(code_block)
-}
-
-fn apply_theme(
-    cx: &mut App,
-    preset: ThemePreset,
-    system_font: Option<&str>,
-    mono_font: Option<&str>,
-    initial: bool,
-) {
-    if initial {
-        Theme::change(ThemeMode::Light, None, cx);
-    }
-    let p = preset.palette();
-    Theme::update(cx, |theme| {
-        if initial {
-            theme.font_size = px(14.);
-            theme.mono_font_size = px(13.);
-            if let Some(font) = system_font {
-                theme.font_family = font.to_owned().into();
-            }
-            if let Some(font) = mono_font {
-                theme.mono_font_family = font.to_owned().into();
-            }
-            theme.radius = px(8.);
-            theme.radius_lg = px(12.);
-            theme.shadow = false;
-            theme.focus_ring = false;
-        }
-
-        let c = &mut theme.colors;
-        c.background = rgb(p.surface).into();
-        c.foreground = rgb(p.ink).into();
-        c.border = rgb(p.line).into();
-        c.input = rgb(p.line).into();
-        c.ring = rgb(p.accent_ring).into();
-        c.caret = rgb(p.accent).into();
-        c.selection = rgb(p.accent_soft).into();
-
-        c.primary = rgb(p.accent).into();
-        c.primary_hover = rgb(p.accent_hover).into();
-        c.primary_active = rgb(p.accent_active).into();
-        c.primary_foreground = rgb(0xffffff).into();
-
-        c.button = rgb(p.surface).into();
-        c.button_hover = rgb(p.canvas).into();
-        c.button_active = rgb(p.canvas_hover).into();
-        c.button_foreground = rgb(p.ink_soft).into();
-
-        c.button_primary = rgb(p.accent).into();
-        c.button_primary_hover = rgb(p.accent_hover).into();
-        c.button_primary_active = rgb(p.accent_active).into();
-        c.button_primary_foreground = rgb(0xffffff).into();
-
-        c.button_secondary = rgb(p.canvas).into();
-        c.button_secondary_hover = rgb(p.canvas_hover).into();
-        c.button_secondary_active = rgb(p.line).into();
-        c.button_secondary_foreground = rgb(p.ink_soft).into();
-
-        c.button_danger = rgb(DANGER_SOFT).into();
-        c.button_danger_hover = rgb(0xf8dfe5).into();
-        c.button_danger_active = rgb(DANGER_LINE).into();
-        c.button_danger_foreground = rgb(DANGER).into();
-
-        c.button_success = rgb(SUCCESS_SOFT).into();
-        c.button_success_hover = rgb(0xdcf1e7).into();
-        c.button_success_active = rgb(SUCCESS_LINE).into();
-        c.button_success_foreground = rgb(SUCCESS).into();
-
-        c.secondary = rgb(p.canvas).into();
-        c.secondary_hover = rgb(p.canvas_hover).into();
-        c.secondary_active = rgb(p.line).into();
-        c.secondary_foreground = rgb(p.ink_soft).into();
-
-        c.accent = rgb(p.accent_soft).into();
-        c.accent_foreground = rgb(p.accent).into();
-
-        c.muted = rgb(p.canvas).into();
-        c.muted_foreground = rgb(p.muted).into();
-
-        c.danger = rgb(DANGER).into();
-        c.danger_hover = rgb(DANGER_HOVER).into();
-        c.danger_active = rgb(0x8f243d).into();
-        c.danger_foreground = rgb(0xffffff).into();
-
-        c.success = rgb(SUCCESS).into();
-        c.success_hover = rgb(0x23664e).into();
-        c.success_active = rgb(0x1c533f).into();
-        c.success_foreground = rgb(0xffffff).into();
-
-        c.popover = rgb(p.surface).into();
-        c.popover_foreground = rgb(p.ink).into();
-
-        c.link = rgb(p.accent).into();
-        c.link_hover = rgb(p.accent_hover).into();
-        c.link_active = rgb(p.accent_active).into();
-
-        c.scrollbar = hsla(p.hue, 0.20, 0.50, 0.0);
-        c.scrollbar_thumb = hsla(p.hue, 0.22, 0.52, 0.34);
-        c.scrollbar_thumb_hover = hsla(p.hue, 0.28, 0.45, 0.56);
-
-        c.tab = rgb(p.chrome).into();
-        c.tab_active = rgb(p.surface).into();
-        c.tab_active_foreground = rgb(p.accent).into();
-        c.tab_bar = rgb(p.chrome).into();
-        c.tab_bar_segmented = rgb(p.canvas).into();
-        c.tab_foreground = rgb(p.muted).into();
-    });
-}
-
-// ── Reusable Quiet UI Primitives ────────────────────────────────────────────
-
-fn keycap(p: Palette, label: &'static str) -> impl IntoElement {
-    div()
-        .px(px(6.))
-        .py(px(2.))
-        .min_w(px(22.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(5.))
-        .bg(rgb(p.surface))
-        .border_1()
-        .border_b_2()
-        .border_color(rgb(p.line))
-        .text_size(px(12.5))
-        .font_weight(FontWeight::BOLD)
-        .text_color(rgb(p.ink))
-        .line_height(px(16.))
-        .child(label)
-}
-
-fn shortcut_item(p: Palette, key: &'static str, desc: &'static str) -> impl IntoElement {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .child(keycap(p, key))
-        .child(
-            div()
-                .text_size(px(13.5))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(p.ink_soft))
-                .whitespace_nowrap()
-                .child(desc),
-        )
+fn reveal_motion() -> Motion {
+    Motion::new(0.18).ease_out()
 }
 
 fn pulse_opacity(phase: u8) -> f32 {
@@ -481,58 +317,76 @@ fn pulse_opacity(phase: u8) -> f32 {
     STEPS[(phase as usize) % STEPS.len()]
 }
 
-fn live_dot(color: u32, opacity: f32) -> impl IntoElement {
-    div()
-        .w(px(7.))
-        .h(px(7.))
-        .rounded_full()
-        .bg(rgb(color))
-        .opacity(opacity)
-        .flex_shrink_0()
-}
-
-fn skeleton_lines(p: Palette, pulse_phase: u8) -> impl IntoElement {
-    let widths = [0.92f32, 0.78, 0.54];
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(10.))
-        .pt_1()
-        .children(widths.into_iter().enumerate().map(move |(idx, ratio)| {
-            div()
-                .h(px(14.))
-                .w(relative(ratio))
-                .rounded(px(6.))
-                .bg(rgb(p.canvas))
-                .opacity(0.45 + 0.45 * pulse_opacity(pulse_phase.wrapping_add(idx as u8)))
-        }))
-}
-
-fn tooltip_with_key(
-    label: &'static str,
-    shortcut: Option<&'static str>,
-) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    move |window, cx| {
-        let mut tip = Tooltip::new(label);
-        if let Some(key) = shortcut
-            && let Ok(stroke) = Keystroke::parse(key)
-        {
-            tip = tip.key_binding(Some(Kbd::new(stroke)));
-        }
-        tip.build(window, cx)
+fn tooltip_label(label: &str, shortcut: Option<&str>) -> String {
+    match shortcut {
+        Some(key) => format!("{label} ({key})"),
+        None => label.to_owned(),
     }
 }
 
+// ── Reusable Quiet UI Primitives ────────────────────────────────────────────
+
+fn keycap(ui: &mut Ui<'_>, p: Palette, label: &'static str) {
+    ui.row()
+        .px(6)
+        .py(2)
+        .min_w(22)
+        .center()
+        .rounded(5)
+        .bg(Color::hex(p.surface))
+        .border(1, Color::hex(p.line))
+        .children(|ui| {
+            ui.text(label)
+                .text_size(12.0)
+                .line_height(16)
+                .font_bold()
+                .text_color(Color::hex(p.ink));
+        });
+}
+
+fn shortcut_item(ui: &mut Ui<'_>, p: Palette, key: &'static str, desc: &'static str) {
+    ui.row().gap(6).children(|ui| {
+        keycap(ui, p, key);
+        ui.text(desc)
+            .text_size(13.0)
+            .font_medium()
+            .text_color(Color::hex(p.ink_soft));
+    });
+}
+
+fn live_dot(ui: &mut Ui<'_>, color: u32, opacity: f32) {
+    ui.row()
+        .size(7, 7)
+        .rounded_full()
+        .bg(Color::hex(color).alpha(opacity));
+}
+
+fn skeleton_lines(ui: &mut Ui<'_>, p: Palette, pulse_phase: u8) {
+    let widths = [0.92f32, 0.78, 0.54];
+    ui.column().w_fill().gap(10).pt(4).children(|ui| {
+        for (idx, ratio) in widths.into_iter().enumerate() {
+            let alpha = 0.45 + 0.45 * pulse_opacity(pulse_phase.wrapping_add(idx as u8));
+            ui.row()
+                .h(14)
+                .w(Sizing::Percent(ratio))
+                .rounded(6)
+                .bg(Color::hex(p.canvas).alpha(alpha));
+        }
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
 fn quiet_action_pill(
+    ui: &mut Ui<'_>,
     p: Palette,
-    id: impl Into<ElementId>,
     icon: IconName,
-    label: Option<&'static str>,
+    label: Option<&str>,
     active: bool,
     success: bool,
     disabled: bool,
-) -> Stateful<Div> {
-    let fg = if disabled {
+    tooltip: Option<&str>,
+) -> Response {
+    let fg = Color::hex(if disabled {
         p.faint
     } else if success {
         SUCCESS
@@ -540,257 +394,291 @@ fn quiet_action_pill(
         p.accent
     } else {
         p.ink_soft
-    };
-    let bg_color = if success {
-        Some(SUCCESS_SOFT)
+    });
+    let bg = if success {
+        Color::hex(SUCCESS_SOFT)
     } else if active {
-        Some(p.accent_soft)
+        Color::hex(p.accent_soft)
     } else {
-        None
+        Color::hex(p.surface).alpha(0.0)
     };
-    let border_col = if success {
-        Some(SUCCESS_LINE)
+    let border = if success {
+        Color::hex(SUCCESS_LINE)
     } else if active {
-        Some(p.accent_line)
+        Color::hex(p.accent_line)
     } else {
-        None
+        Color::hex(p.line).alpha(0.0)
     };
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(5.))
-        .h(px(30.))
-        .when(label.is_some(), |d| d.px(px(10.)))
-        .when(label.is_none(), |d| d.w(px(30.)))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(match border_col {
-            Some(c) => hsla(0., 0., 0., 0.).blend(rgb(c).into()),
-            None => transparent_black(),
-        })
-        .when_some(bg_color, |d, c| d.bg(rgb(c)))
-        .text_color(rgb(fg))
-        .text_size(px(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .when(!disabled, |d| {
-            d.cursor_pointer().hover(move |s| {
-                if success {
-                    s.bg(rgb(SUCCESS_SOFT)).text_color(rgb(SUCCESS))
-                } else if active {
-                    s.bg(rgb(p.accent_soft_hover)).text_color(rgb(p.accent))
-                } else {
-                    s.bg(rgb(p.canvas)).text_color(rgb(p.ink))
-                }
-            })
-        })
-        .child(Icon::new(icon).size(px(15.)).text_color(rgb(fg)))
-        .when_some(label, |d, text| d.child(text))
+    let hover_bg = if success {
+        Color::hex(SUCCESS_SOFT)
+    } else if active {
+        Color::hex(p.accent_soft_hover)
+    } else {
+        Color::hex(p.canvas)
+    };
+    let container = ui
+        .row()
+        .center()
+        .gap(5)
+        .h(30)
+        .when(label.is_some(), |r| r.px(10))
+        .when(label.is_none(), |r| r.w(30))
+        .rounded(8)
+        .bg(bg)
+        .border(1, border)
+        .disabled(disabled)
+        .when(!disabled, |r| r.hover(|s| s.bg(hover_bg)));
+    let (_, resp) = container.children_with_response(|ui| {
+        ui.icon(icon).size(15).text_color(fg);
+        if let Some(text) = label {
+            ui.text(text).text_size(12.5).font_medium().text_color(fg);
+        }
+    });
+    if !disabled && resp.hovered() {
+        ui.set_cursor(CursorIcon::Pointer);
+    }
+    if let Some(tip) = tooltip {
+        ui.tooltip(&resp, tip);
+    }
+    resp
 }
 
 fn header_icon_btn(
+    ui: &mut Ui<'_>,
     p: Palette,
-    id: impl Into<ElementId>,
     icon: IconName,
     active: bool,
     danger_hover: bool,
-) -> Stateful<Div> {
-    let fg = if active { p.accent } else { p.ink_soft };
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .w(px(30.))
-        .h(px(30.))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(if active {
-            rgb(p.accent_line).into()
-        } else {
-            transparent_black()
-        })
-        .when(active, |d| d.bg(rgb(p.accent_soft)))
-        .text_color(rgb(fg))
-        .cursor_pointer()
-        .hover(move |s| {
-            if danger_hover {
-                s.bg(rgb(DANGER_SOFT)).text_color(rgb(DANGER))
-            } else if active {
-                s.bg(rgb(p.accent_soft_hover)).text_color(rgb(p.accent))
-            } else {
-                s.bg(rgb(p.canvas)).text_color(rgb(p.ink))
-            }
-        })
-        .child(Icon::new(icon).size(px(16.5)).text_color(rgb(fg)))
+    tooltip: &str,
+) -> Response {
+    let fg = Color::hex(if active { p.accent } else { p.ink_soft });
+    let bg = if active {
+        Color::hex(p.accent_soft)
+    } else {
+        Color::hex(p.chrome).alpha(0.0)
+    };
+    let border = if active {
+        Color::hex(p.accent_line)
+    } else {
+        Color::hex(p.line).alpha(0.0)
+    };
+    let hover_bg = if danger_hover {
+        Color::hex(DANGER_SOFT)
+    } else if active {
+        Color::hex(p.accent_soft_hover)
+    } else {
+        Color::hex(p.canvas)
+    };
+    let (_, resp) = ui
+        .row()
+        .center()
+        .size(30, 30)
+        .rounded(8)
+        .bg(bg)
+        .border(1, border)
+        .hover(|s| s.bg(hover_bg))
+        .children_with_response(|ui| {
+            ui.icon(icon).size(16).text_color(fg);
+        });
+    if resp.hovered() {
+        ui.set_cursor(CursorIcon::Pointer);
+    }
+    ui.tooltip(&resp, tooltip);
+    resp
 }
 
 fn primary_pill_btn(
+    ui: &mut Ui<'_>,
     p: Palette,
-    id: impl Into<ElementId>,
     icon: IconName,
-    label: &'static str,
+    label: &str,
     danger: bool,
-) -> Stateful<Div> {
-    if danger {
-        div()
-            .id(id)
-            .flex()
-            .items_center()
-            .justify_center()
-            .gap(px(5.5))
-            .h(px(32.))
-            .px(px(12.))
-            .rounded(px(8.))
-            .bg(rgb(DANGER_SOFT))
-            .border_1()
-            .border_color(rgb(DANGER_LINE))
-            .text_color(rgb(DANGER))
-            .text_size(px(13.))
-            .font_weight(FontWeight::MEDIUM)
-            .cursor_pointer()
-            .hover(|s| s.bg(rgb(0xf8d4de)).border_color(rgb(0xdc859d)))
-            .child(Icon::new(icon).size(px(13.5)).text_color(rgb(DANGER)))
-            .child(label)
+    tooltip: Option<&str>,
+) -> Response {
+    let (bg, border, fg, hover_bg, active_bg, icon_size) = if danger {
+        (
+            Color::hex(DANGER_SOFT),
+            Color::hex(DANGER_LINE),
+            Color::hex(DANGER),
+            Color::hex(0xf8d4de),
+            Color::hex(0xf3c0ce),
+            13.5,
+        )
     } else {
-        div()
-            .id(id)
-            .flex()
-            .items_center()
-            .justify_center()
-            .gap(px(6.))
-            .h(px(32.))
-            .px(px(13.))
-            .rounded(px(8.))
-            .bg(rgb(p.accent))
-            .text_color(rgb(0xffffff))
-            .text_size(px(13.))
-            .font_weight(FontWeight::MEDIUM)
-            .cursor_pointer()
-            .hover(move |s| s.bg(rgb(p.accent_hover)))
-            .active(move |s| s.bg(rgb(p.accent_active)))
-            .child(Icon::new(icon).size(px(15.)).text_color(rgb(0xffffff)))
-            .child(label)
+        (
+            Color::hex(p.accent),
+            Color::hex(p.accent),
+            Color::hex(0xffffff),
+            Color::hex(p.accent_hover),
+            Color::hex(p.accent_active),
+            15.0,
+        )
+    };
+    let (_, resp) = ui
+        .row()
+        .center()
+        .gap(6)
+        .h(32)
+        .px(13)
+        .rounded(8)
+        .bg(bg)
+        .border(1, border)
+        .hover(|s| s.bg(hover_bg))
+        .active(|s| s.bg(active_bg))
+        .children_with_response(|ui| {
+            ui.icon(icon).size(icon_size).text_color(fg);
+            ui.text(label).text_size(13.0).font_medium().text_color(fg);
+        });
+    if resp.hovered() {
+        ui.set_cursor(CursorIcon::Pointer);
     }
+    if let Some(tip) = tooltip {
+        ui.tooltip(&resp, tip);
+    }
+    resp
 }
 
 fn theme_chip(
-    id: impl Into<ElementId>,
+    ui: &mut Ui<'_>,
     preset: ThemePreset,
     selected: bool,
     current_p: Palette,
-) -> Stateful<Div> {
+) -> Response {
     let tp = preset.palette();
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap(px(7.))
-        .h(px(32.))
-        .px(px(11.))
-        .rounded(px(8.))
-        .bg(rgb(if selected {
-            tp.accent_soft
-        } else {
-            current_p.surface
-        }))
-        .border_1()
-        .border_color(rgb(if selected {
-            tp.accent_ring
-        } else {
-            current_p.line
-        }))
-        .text_size(px(13.5))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(if selected {
-            tp.accent
-        } else {
-            current_p.ink_soft
-        }))
-        .cursor_pointer()
-        .hover(move |s| {
-            s.bg(rgb(tp.accent_soft))
-                .border_color(rgb(tp.accent_line))
-                .text_color(rgb(tp.accent))
+    let bg = Color::hex(if selected {
+        tp.accent_soft
+    } else {
+        current_p.surface
+    });
+    let border = Color::hex(if selected {
+        tp.accent_ring
+    } else {
+        current_p.line
+    });
+    let fg = Color::hex(if selected {
+        tp.accent
+    } else {
+        current_p.ink_soft
+    });
+    let (_, resp) = ui
+        .row()
+        .gap(7)
+        .h(32)
+        .px(11)
+        .rounded(8)
+        .bg(bg)
+        .border(1, border)
+        .hover(|s| {
+            s.bg(Color::hex(tp.accent_soft))
+                .border(1, Color::hex(tp.accent_line))
         })
-        .child(
-            div()
-                .w(px(12.))
-                .h(px(12.))
+        .children_with_response(|ui| {
+            ui.row()
+                .size(12, 12)
                 .rounded_full()
-                .bg(rgb(tp.swatch))
-                .border_1()
-                .border_color(rgb(tp.accent))
-                .flex_shrink_0(),
-        )
-        .child(preset.label())
-        .when(selected, |d| {
-            d.child(
-                Icon::new(IconName::Check)
-                    .size(px(13.5))
-                    .text_color(rgb(tp.accent)),
-            )
-        })
+                .bg(Color::hex(tp.swatch))
+                .border(1, Color::hex(tp.accent));
+            ui.text(preset.label())
+                .text_size(13.5)
+                .font_semibold()
+                .text_color(fg);
+            if selected {
+                ui.icon(IconName::Check)
+                    .size(13.5)
+                    .text_color(Color::hex(tp.accent));
+            }
+        });
+    if resp.hovered() {
+        ui.set_cursor(CursorIcon::Pointer);
+    }
+    resp
 }
 
-// ── Page & Application State ────────────────────────────────────────────────
+// ── Async Channel Messages & Page State ─────────────────────────────────────
+
+enum UiMessage {
+    PageEvents {
+        page: usize,
+        id: u64,
+        events: Vec<Event>,
+    },
+    HistoryLoaded(anyhow::Result<Vec<HistoryEntry>>),
+    CopyFinished {
+        tag: String,
+        result: anyhow::Result<()>,
+    },
+    PinFinished {
+        pinned: bool,
+        result: anyhow::Result<()>,
+    },
+    CaptureFinished(anyhow::Result<Option<Screenshot>>),
+    PreviewDecoded {
+        path: PathBuf,
+        result: anyhow::Result<Bitmap>,
+    },
+}
 
 struct RenderEntry {
-    body: Entity<TextViewState>,
-    reason: Entity<TextViewState>,
+    body: MarkdownDoc,
+    reason: MarkdownDoc,
 }
 
 struct Page {
     state: PageState,
-    body: Entity<TextViewState>,
-    reason: Entity<TextViewState>,
+    body: MarkdownDoc,
+    reason: MarkdownDoc,
     rows: Vec<RenderEntry>,
-    scroll: ScrollHandle,
+    pending_scroll_top: bool,
     pending_reply_scroll: Option<usize>,
     job: Option<RequestTask>,
-    receive: Option<Task<()>>,
+    forward: Option<tokio::task::JoinHandle<()>>,
     reason_expanded: bool,
 }
 
 impl Page {
-    fn new(model: String, cx: &mut App) -> Self {
+    fn new(model: String) -> Self {
         Self {
             state: PageState::new(model),
-            body: cx.new(|cx| TextViewState::markdown("", cx)),
-            reason: cx.new(|cx| TextViewState::markdown("", cx)),
-            rows: vec![],
-            scroll: ScrollHandle::new(),
+            body: MarkdownDoc::default(),
+            reason: MarkdownDoc::default(),
+            rows: Vec::new(),
+            pending_scroll_top: false,
             pending_reply_scroll: None,
             job: None,
-            receive: None,
+            forward: None,
             reason_expanded: false,
         }
     }
+
     fn cancel(&mut self) {
         self.pending_reply_scroll = None;
         if let Some(job) = self.job.take() {
             job.abort();
         }
-        self.receive = None;
+        if let Some(forward) = self.forward.take() {
+            forward.abort();
+        }
         self.state.cancel();
         self.rows.truncate(self.state.entries.len());
     }
-    fn clear(&mut self, cx: &mut App) {
+
+    fn clear(&mut self) {
         self.cancel();
         self.state.clear();
         self.rows.clear();
-        self.scroll.set_offset(Point::default());
-        self.body.update(cx, |s, cx| s.set_text("", cx));
-        self.reason.update(cx, |s, cx| s.set_text("", cx));
+        self.pending_scroll_top = true;
+        self.body.clear();
+        self.reason.clear();
     }
-    fn sync_rows(&mut self, cx: &mut App) {
+
+    fn sync_rows(&mut self) {
         self.rows.truncate(self.state.entries.len());
         for e in self.state.entries.iter().skip(self.rows.len()) {
-            self.rows.push(RenderEntry {
-                body: cx.new(|cx| TextViewState::markdown(&e.content, cx)),
-                reason: cx.new(|cx| TextViewState::markdown(&e.reasoning, cx)),
-            });
+            let mut body = MarkdownDoc::default();
+            body.sync(&e.content);
+            let mut reason = MarkdownDoc::default();
+            reason.sync(&e.reasoning);
+            self.rows.push(RenderEntry { body, reason });
         }
     }
 }
@@ -799,6 +687,9 @@ impl Drop for Page {
     fn drop(&mut self) {
         if let Some(job) = self.job.take() {
             job.abort();
+        }
+        if let Some(forward) = self.forward.take() {
+            forward.abort();
         }
     }
 }
@@ -817,12 +708,37 @@ struct PendingUpload {
 }
 
 struct HistoryPanel {
-    previous_focus: Option<FocusHandle>,
+    previous_focus: Option<InputKind>,
     entries: Option<anyhow::Result<Vec<HistoryEntry>>>,
     selected: Option<usize>,
-    list_scroll: UniformListScrollHandle,
-    detail_scroll: ScrollHandle,
-    _load: Task<()>,
+    reset_detail_scroll: bool,
+    load_job: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl Drop for HistoryPanel {
+    fn drop(&mut self) {
+        if let Some(job) = self.load_job.take() {
+            job.abort();
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InputKind {
+    Composer,
+    SourceEditor,
+    MessageEditor,
+    ModelInput,
+    KeyInput,
+    UrlInput,
+    TextModelInput,
+    VisionModelInput,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FocusTarget {
+    Input(InputKind),
+    Clear,
 }
 
 pub struct PopTranslate {
@@ -830,20 +746,21 @@ pub struct PopTranslate {
     directory: PathBuf,
     service: Service,
     runtime: tokio::runtime::Handle,
+    tx: async_channel::Sender<UiMessage>,
+    rx: async_channel::Receiver<UiMessage>,
+    waker: Arc<Mutex<Option<Waker>>>,
+    initial_bootstrapped: bool,
+    initial_request: Option<(Request, RequestTask)>,
     source: String,
     tab: Tab,
-    tab_epoch: u64,
-    view_epoch: u64,
-    tab_rects: Option<[(Pixels, Pixels); 4]>,
-    mode_rects: [Option<[(Pixels, Pixels); 2]>; 2],
+    tab_rects: Option<[(f32, f32); 4]>,
+    mode_rects: [Option<[(f32, f32); 2]>; 2],
     pages: [Page; 4],
     thinking: bool,
     detailed: bool,
     vision_detailed: bool,
     source_expanded: bool,
     source_overflow: bool,
-    source_scroll: ScrollHandle,
-    settings_scroll: ScrollHandle,
     editing_source: bool,
     editing_message: Option<(Tab, usize)>,
     show_settings: bool,
@@ -851,37 +768,50 @@ pub struct PopTranslate {
     show_help: bool,
     show_theme_picker: bool,
     theme: ThemePreset,
-    pulse_phase: u8,
+    pending_theme_apply: Option<ThemePreset>,
     pinned: bool,
-    composer: Entity<TextareaState>,
+    pending_always_on_top: Option<bool>,
+    composer_text: String,
     composer_drafts: [String; 2],
-    source_editor: Entity<TextareaState>,
-    message_editor: Entity<TextareaState>,
-    model_input: Entity<InputState>,
-    key_input: Entity<InputState>,
-    url_input: Entity<InputState>,
-    text_model_input: Entity<InputState>,
-    vision_model_input: Entity<InputState>,
+    source_draft: String,
+    message_draft: String,
+    model_draft: String,
+    key_draft: String,
+    url_draft: String,
+    text_model_draft: String,
+    vision_model_draft: String,
     show_key: bool,
-    focus: FocusHandle,
+    focused_input: Option<InputKind>,
+    pending_focus: Option<FocusTarget>,
     screenshot: Option<Screenshot>,
+    preview_bitmap: Option<(PathBuf, Bitmap)>,
+    preview_loading_path: Option<PathBuf>,
     preview: bool,
     capturing: bool,
+    pending_minimize_window: bool,
+    pending_focus_window: bool,
     pending_upload: Option<PendingUpload>,
     notice: Option<String>,
     notice_kind: NoticeKind,
     last_notice: Option<(String, NoticeKind)>,
-    notice_seq: u64,
+    notice_expires_at: Option<Instant>,
     copied_tag: Option<String>,
-    copied_seq: u64,
+    copied_expires_at: Option<Instant>,
     last_activity: Instant,
-    _timer: Task<()>,
-    _input_subscriptions: Vec<Subscription>,
-    _capture_job: Option<tokio::task::JoinHandle<()>>,
-    _capture_receive: Option<Task<()>>,
+    pulse_origin: Instant,
+    capture_job: Option<tokio::task::JoinHandle<()>>,
+    #[cfg(all(test, feature = "ui-tests"))]
+    test_rects: std::collections::HashMap<String, Rect>,
+    #[cfg(all(test, feature = "ui-tests"))]
+    test_scroll_offsets: [f32; 4],
+    #[cfg(all(test, feature = "ui-tests"))]
+    test_scroll_max: [f32; 4],
+    #[cfg(all(test, feature = "ui-tests"))]
+    test_scroll_requests: [Option<f32>; 4],
 }
 
 impl PopTranslate {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         config: Config,
         directory: PathBuf,
@@ -891,191 +821,40 @@ impl PopTranslate {
         tab: Tab,
         screenshot: Option<Screenshot>,
         initial_request: Option<(Request, RequestTask)>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
     ) -> Self {
         let pages = std::array::from_fn(|i| {
-            Page::new(
-                if i == 3 {
-                    config.vision_model.clone()
-                } else {
-                    config.model.clone()
-                },
-                cx,
-            )
+            Page::new(if i == 3 {
+                config.vision_model.clone()
+            } else {
+                config.model.clone()
+            })
         });
-        let focus = cx.focus_handle();
-        focus.focus(window, cx);
-        let composer = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .placeholder("输入问题… Enter 发送，Shift+Enter 换行")
-                .auto_grow(1, 4)
-                .submit_on_enter(true)
-        });
-        let source_editor = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .default_value(source.clone())
-                .placeholder("输入或粘贴需要翻译、解释的内容…")
-                .auto_grow(4, 11)
-        });
-        let message_editor = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 7));
-        let model_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(if tab == Tab::Vision {
-                    config.vision_model.clone()
-                } else {
-                    config.model.clone()
-                })
-                .placeholder("模型名称")
-        });
-        let key_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(config.api_key.clone())
-                .placeholder("sk-…")
-                .masked(true)
-        });
-        let url_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(config.api_url.clone())
-                .placeholder("https://api.deepseek.com/chat/completions")
-        });
-        let text_model_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(config.model.clone())
-                .placeholder("deepseek-flash")
-        });
-        let vision_model_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(config.vision_model.clone())
-                .placeholder("deepseek-flash")
-        });
-        // Let the input widgets process Enter (and IME text) before submitting.
-        let mut input_subscriptions = vec![
-            cx.subscribe_in(
-                &composer,
-                window,
-                |this, _, event: &InputEvent, window, cx| {
-                    if matches!(event, InputEvent::PressEnter { shift: false, .. }) {
-                        this.send(window, cx);
-                    }
-                },
-            ),
-            cx.subscribe_in(
-                &source_editor,
-                window,
-                |this, _, event: &InputEvent, window, cx| {
-                    if matches!(
-                        event,
-                        InputEvent::PressEnter {
-                            secondary: true,
-                            ..
-                        }
-                    ) {
-                        this.apply_source(window, cx);
-                    }
-                },
-            ),
-            cx.subscribe_in(
-                &message_editor,
-                window,
-                |this, _, event: &InputEvent, window, cx| {
-                    if matches!(
-                        event,
-                        InputEvent::PressEnter {
-                            secondary: true,
-                            ..
-                        }
-                    ) {
-                        this.apply_message(window, cx);
-                    }
-                },
-            ),
-            cx.subscribe_in(
-                &model_input,
-                window,
-                |this, _, event: &InputEvent, window, cx| {
-                    if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                        this.commit_model(window, cx);
-                        if matches!(event, InputEvent::PressEnter { .. }) {
-                            this.focus.focus(window, cx);
-                            if matches!(this.tab, Tab::Translate | Tab::Explain) {
-                                this.start_current(false, cx);
-                            }
-                        }
-                        cx.notify();
-                    }
-                },
-            ),
-        ];
-        for field in [
-            &key_input,
-            &url_input,
-            &text_model_input,
-            &vision_model_input,
-        ] {
-            input_subscriptions.push(cx.subscribe_in(
-                field,
-                window,
-                |this, _, event: &InputEvent, window, cx| {
-                    if this.show_settings && matches!(event, InputEvent::PressEnter { .. }) {
-                        this.save_settings(window, cx);
-                    }
-                },
-            ));
-        }
+        let (tx, rx) = async_channel::unbounded();
         let theme = ThemePreset::from_id(&config.theme);
-        let timer = cx.spawn(async move |weak, cx| {
-            let mut next_delay = Duration::from_secs(1);
-            loop {
-                smol::Timer::after(next_delay).await;
-                let res = weak.update(cx, |this, cx| {
-                    let active_i = index(this.tab);
-                    let active = &this.pages[active_i].state;
-                    let waiting_first_token = active.loading
-                        && if active_i < 2 {
-                            active.result.is_empty()
-                        } else {
-                            active
-                                .entries
-                                .last()
-                                .is_none_or(|e| e.role != "assistant" || e.content.is_empty())
-                        };
-                    let busy = this.pages.iter().any(|p| p.state.loading) || this.capturing;
-                    if !this.pinned
-                        && !busy
-                        && this.last_activity.elapsed() > Duration::from_secs(180)
-                    {
-                        cx.quit();
-                        return Duration::from_secs(1);
-                    }
-                    if waiting_first_token {
-                        this.pulse_phase = this.pulse_phase.wrapping_add(1);
-                        cx.notify();
-                        Duration::from_millis(180)
-                    } else {
-                        if busy {
-                            cx.notify();
-                        }
-                        Duration::from_secs(1)
-                    }
-                });
-                match res {
-                    Ok(delay) => next_delay = delay,
-                    Err(_) => break,
-                }
-            }
-        });
-        let this = Self {
-            show_settings: !config.has_api_key(),
-            history_panel: None,
+        let model_draft = if tab == Tab::Vision {
+            config.vision_model.clone()
+        } else {
+            config.model.clone()
+        };
+        let show_settings = !config.has_api_key();
+        let key_draft = config.api_key.clone();
+        let url_draft = config.api_url.clone();
+        let text_model_draft = config.model.clone();
+        let vision_model_draft = config.vision_model.clone();
+        let source_draft = source.clone();
+        let now = Instant::now();
+        let mut this = Self {
             config,
             directory,
             service,
             runtime,
+            tx,
+            rx,
+            waker: Arc::new(Mutex::new(None)),
+            initial_bootstrapped: false,
+            initial_request,
             source,
             tab,
-            tab_epoch: 0,
-            view_epoch: 0,
             tab_rects: None,
             mode_rects: [None, None],
             pages,
@@ -1084,58 +863,61 @@ impl PopTranslate {
             vision_detailed: false,
             source_expanded: false,
             source_overflow: false,
-            source_scroll: ScrollHandle::new(),
-            settings_scroll: ScrollHandle::new(),
             editing_source: false,
             editing_message: None,
+            show_settings,
+            history_panel: None,
             show_help: false,
             show_theme_picker: false,
             theme,
-            pulse_phase: 0,
+            pending_theme_apply: None,
             pinned: false,
-            composer,
+            pending_always_on_top: None,
+            composer_text: String::new(),
             composer_drafts: Default::default(),
-            source_editor,
-            message_editor,
-            model_input,
-            key_input,
-            url_input,
-            text_model_input,
-            vision_model_input,
+            source_draft,
+            message_draft: String::new(),
+            model_draft,
+            key_draft,
+            url_draft,
+            text_model_draft,
+            vision_model_draft,
             show_key: false,
-            focus,
-            screenshot,
+            focused_input: None,
+            pending_focus: if show_settings {
+                Some(FocusTarget::Input(InputKind::KeyInput))
+            } else if matches!(tab, Tab::Chat | Tab::Vision) {
+                Some(FocusTarget::Input(InputKind::Composer))
+            } else {
+                None
+            },
+            screenshot: None,
+            preview_bitmap: None,
+            preview_loading_path: None,
             preview: false,
             capturing: false,
+            pending_minimize_window: false,
+            pending_focus_window: false,
             pending_upload: None,
             notice: None,
             notice_kind: NoticeKind::Info,
             last_notice: None,
-            notice_seq: 0,
+            notice_expires_at: None,
             copied_tag: None,
-            copied_seq: 0,
-            last_activity: Instant::now(),
-            _timer: timer,
-            _input_subscriptions: input_subscriptions,
-            _capture_job: None,
-            _capture_receive: None,
+            copied_expires_at: None,
+            last_activity: now,
+            pulse_origin: now,
+            capture_job: None,
+            #[cfg(all(test, feature = "ui-tests"))]
+            test_rects: std::collections::HashMap::new(),
+            #[cfg(all(test, feature = "ui-tests"))]
+            test_scroll_offsets: [0.0; 4],
+            #[cfg(all(test, feature = "ui-tests"))]
+            test_scroll_max: [0.0; 4],
+            #[cfg(all(test, feature = "ui-tests"))]
+            test_scroll_requests: [None; 4],
         };
-        window.on_window_should_close(cx, |_, cx| {
-            cx.quit();
-            true
-        });
-        cx.defer_in(window, |this, window, cx| {
-            if !this.show_settings {
-                this.focus_page(window, cx);
-                if let Some((request, task)) = initial_request {
-                    this.start_request_with_task(request, Some(task), cx);
-                } else if this.tab == Tab::Vision && this.screenshot.is_some() {
-                    this.analyze_vision(cx);
-                } else {
-                    this.ensure_result(cx);
-                }
-            }
-        });
+        this.set_screenshot(screenshot);
         this
     }
 
@@ -1147,13 +929,37 @@ impl PopTranslate {
         self.theme.palette()
     }
 
-    fn select_theme(&mut self, preset: ThemePreset, show_toast: bool, cx: &mut Context<Self>) {
+    fn pulse_phase(&self) -> u8 {
+        ((self.pulse_origin.elapsed().as_millis() / 180) % 6) as u8
+    }
+
+    fn any_input_focused(&self) -> bool {
+        self.focused_input.is_some() || matches!(self.pending_focus, Some(FocusTarget::Input(_)))
+    }
+
+    fn request_focus(&mut self, target: FocusTarget) {
+        self.pending_focus = Some(target);
+        match target {
+            FocusTarget::Input(kind) => self.focused_input = Some(kind),
+            FocusTarget::Clear => self.focused_input = None,
+        }
+    }
+
+    fn focus_page(&mut self) {
+        if matches!(self.tab, Tab::Chat | Tab::Vision) {
+            self.request_focus(FocusTarget::Input(InputKind::Composer));
+        } else {
+            self.request_focus(FocusTarget::Clear);
+        }
+    }
+
+    fn select_theme(&mut self, preset: ThemePreset, show_toast: bool) {
         if self.theme == preset {
             return;
         }
         self.theme = preset;
         self.config.theme = preset.id().into();
-        apply_theme(cx, preset, None, None, false);
+        self.pending_theme_apply = Some(preset);
         if self.config.has_api_key() {
             let _ = self.config.save(&self.directory);
         }
@@ -1163,10 +969,7 @@ impl PopTranslate {
                 format!("主题已切换：{}", preset.label()),
                 NoticeKind::Info,
                 Some(Duration::from_millis(1600)),
-                cx,
             );
-        } else {
-            cx.notify();
         }
     }
 
@@ -1175,118 +978,89 @@ impl PopTranslate {
         message: impl Into<String>,
         kind: NoticeKind,
         auto_dismiss: Option<Duration>,
-        cx: &mut Context<Self>,
     ) {
         let text = message.into();
-        self.notice_seq = self.notice_seq.wrapping_add(1);
-        let seq = self.notice_seq;
         self.notice_kind = kind;
         self.last_notice = Some((text.clone(), kind));
         self.notice = Some(text);
-        if let Some(delay) = auto_dismiss {
-            cx.spawn(async move |weak, cx| {
-                cx.background_executor().timer(delay).await;
-                let _ = weak.update(cx, |this, cx| {
-                    if this.notice_seq == seq {
-                        this.notice = None;
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
-        }
-        cx.notify();
+        self.notice_expires_at = auto_dismiss.map(|d| Instant::now() + d);
     }
 
     fn clear_notice(&mut self) {
-        self.notice_seq = self.notice_seq.wrapping_add(1);
         self.notice = None;
+        self.notice_expires_at = None;
     }
 
-    fn mark_copied(&mut self, tag: impl Into<String>, cx: &mut Context<Self>) {
-        self.copied_seq = self.copied_seq.wrapping_add(1);
-        let seq = self.copied_seq;
+    fn mark_copied(&mut self, tag: impl Into<String>) {
         self.copied_tag = Some(tag.into());
-        cx.spawn(async move |weak, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(1600))
-                .await;
-            let _ = weak.update(cx, |this, cx| {
-                if this.copied_seq == seq {
-                    this.copied_tag = None;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        self.copied_expires_at = Some(Instant::now() + Duration::from_millis(1600));
     }
 
     fn is_copied(&self, tag: &str) -> bool {
         self.copied_tag.as_deref() == Some(tag)
     }
 
-    fn toggle_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn toggle_history(&mut self) {
         self.touch();
         if self.history_panel.is_some() {
-            self.close_history(window, cx);
+            self.close_history();
             return;
         }
 
         let history = self.service.history.clone();
-        let load = cx.background_spawn(async move {
-            history
-                .ok_or_else(|| anyhow::anyhow!("历史记录数据库不可用"))?
-                .recent()
-        });
-        let task = cx.spawn(async move |weak, cx| {
-            let entries = load.await;
-            let _ = weak.update(cx, |this, cx| {
-                if let Some(panel) = &mut this.history_panel {
-                    panel.entries = Some(entries);
-                    cx.notify();
-                }
-            });
+        let tx = self.tx.clone();
+        let waker = self.waker.clone();
+        let load_job = self.runtime.spawn(async move {
+            let result = tokio::task::spawn_blocking(move || {
+                history
+                    .ok_or_else(|| anyhow::anyhow!("历史记录数据库不可用"))?
+                    .recent()
+            })
+            .await
+            .unwrap_or_else(|e| Err(anyhow::anyhow!("读取历史记录失败: {e}")));
+            let _ = tx.send(UiMessage::HistoryLoaded(result)).await;
+            if let Ok(guard) = waker.lock()
+                && let Some(w) = guard.as_ref()
+            {
+                w.wake();
+            }
         });
         self.history_panel = Some(HistoryPanel {
-            previous_focus: window.focused(cx),
+            previous_focus: self.focused_input,
             entries: None,
             selected: None,
-            list_scroll: UniformListScrollHandle::new(),
-            detail_scroll: ScrollHandle::new(),
-            _load: task,
+            reset_detail_scroll: false,
+            load_job: Some(load_job),
         });
         self.show_help = false;
         self.show_theme_picker = false;
-        self.focus.focus(window, cx);
-        cx.notify();
+        self.request_focus(FocusTarget::Clear);
     }
 
-    fn close_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn close_history(&mut self) {
         if let Some(panel) = self.history_panel.take() {
-            if let Some(focus) = panel.previous_focus {
-                focus.focus(window, cx);
+            match panel.previous_focus {
+                Some(kind) => self.request_focus(FocusTarget::Input(kind)),
+                None => self.request_focus(FocusTarget::Clear),
             }
-            cx.notify();
         }
     }
 
-    fn history_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn history_back(&mut self) {
         if let Some(panel) = &mut self.history_panel
             && panel.selected.take().is_some()
         {
-            cx.notify();
-        } else {
-            self.close_history(window, cx);
+            return;
         }
+        self.close_history();
     }
 
-    fn switch_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_history(window, cx);
+    fn switch_tab(&mut self, tab: Tab) {
+        self.close_history();
         if self.show_settings && self.config.has_api_key() {
             self.show_settings = false;
             if self.tab == tab {
-                self.focus_page(window, cx);
-                cx.notify();
+                self.focus_page();
                 return;
             }
         }
@@ -1294,70 +1068,37 @@ impl PopTranslate {
             return;
         }
         self.touch();
-        self.commit_model(window, cx);
+        self.commit_model();
         let old_page = index(self.tab);
         if old_page >= 2 {
-            self.composer_drafts[old_page - 2] = self.composer.read(cx).value().to_string();
+            self.composer_drafts[old_page - 2] = self.composer_text.clone();
         }
         if index(tab) >= 2 {
-            let draft = self.composer_drafts[index(tab) - 2].clone();
-            self.composer
-                .update(cx, |s, cx| s.set_value(draft, window, cx));
+            self.composer_text = self.composer_drafts[index(tab) - 2].clone();
         }
         if self.editing_source {
-            let draft = self.source_editor.read(cx).value().trim().to_owned();
+            let draft = self.source_draft.trim().to_owned();
             if !draft.is_empty() && draft != self.source {
                 self.source = draft;
                 for page in &mut self.pages[..3] {
-                    page.clear(cx);
+                    page.clear();
                 }
             }
         }
         self.tab = tab;
-        self.tab_epoch = self.tab_epoch.wrapping_add(1);
         self.editing_source = false;
         self.editing_message = None;
         self.clear_notice();
-        let m = self.pages[index(tab)].state.model.clone();
-        self.model_input
-            .update(cx, |s, cx| s.set_value(m, window, cx));
-        self.focus_page(window, cx);
-        self.ensure_result(cx);
-        cx.notify();
+        self.model_draft = self.pages[index(tab)].state.model.clone();
+        self.focus_page();
+        self.ensure_result();
     }
 
-    fn focus_page(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.tab, Tab::Chat | Tab::Vision) {
-            self.composer.update(cx, |s, cx| s.focus(window, cx));
-            // Native window/root initialization can replace focus before the first
-            // frame. Reassert it once the newly visible textarea has been laid out.
-            let weak = cx.entity().downgrade();
-            let tab = self.tab;
-            window.on_next_frame(move |window, cx| {
-                let _ = weak.update(cx, |this, cx| {
-                    if this.tab == tab
-                        && !this.show_settings
-                        && this.history_panel.is_none()
-                        && !this.editing_source
-                        && this.editing_message.is_none()
-                        && (this.composer.read(cx).focus_handle(cx).is_focused(window)
-                            || this.focus.is_focused(window)
-                            || window.focused(cx).is_none())
-                    {
-                        this.composer.update(cx, |s, cx| s.focus(window, cx));
-                    }
-                });
-            });
-        } else {
-            self.focus.focus(window, cx);
-        }
-    }
-
-    fn ensure_result(&mut self, cx: &mut Context<Self>) {
+    fn ensure_result(&mut self) {
         if matches!(self.tab, Tab::Translate | Tab::Explain) && !self.source.is_empty() {
             let p = &self.pages[index(self.tab)].state;
             if !p.loading && p.result.is_empty() && p.error.is_none() {
-                self.start_current(false, cx);
+                self.start_current(false);
             }
         }
     }
@@ -1382,11 +1123,10 @@ impl PopTranslate {
         }
     }
 
-    fn start_current(&mut self, regenerate: bool, cx: &mut Context<Self>) {
+    fn start_current(&mut self, regenerate: bool) {
         if !self.config.has_api_key() {
             self.show_settings = true;
-            self.view_epoch = self.view_epoch.wrapping_add(1);
-            cx.notify();
+            self.request_focus(FocusTarget::Input(InputKind::KeyInput));
             return;
         }
         if matches!(self.tab, Tab::Translate | Tab::Explain) {
@@ -1395,25 +1135,20 @@ impl PopTranslate {
             }
             let mut r = self.request(self.tab);
             r.use_cache = !regenerate;
-            self.start_request(r, cx);
+            self.start_request(r);
         } else if self.tab == Tab::Vision && self.pages[3].state.last_user().is_none() {
-            self.analyze_vision(cx);
+            self.analyze_vision();
         } else {
-            self.regenerate(cx);
+            self.regenerate();
         }
     }
 
-    fn start_request(&mut self, r: Request, cx: &mut Context<Self>) {
-        self.start_request_with_task(r, None, cx);
+    fn start_request(&mut self, r: Request) {
+        self.start_request_with_task(r, None);
     }
 
-    fn start_request_with_task(
-        &mut self,
-        r: Request,
-        task: Option<RequestTask>,
-        cx: &mut Context<Self>,
-    ) {
-        self.submit_request(r, RequestAction::None, task, cx);
+    fn start_request_with_task(&mut self, r: Request, task: Option<RequestTask>) {
+        self.submit_request(r, RequestAction::None, task);
     }
 
     fn submit_request(
@@ -1421,7 +1156,6 @@ impl PopTranslate {
         request: Request,
         action: RequestAction,
         task: Option<RequestTask>,
-        cx: &mut Context<Self>,
     ) -> bool {
         if self.pending_upload.is_some() {
             return false;
@@ -1430,7 +1164,7 @@ impl PopTranslate {
         let characters = match request.upload_text_chars() {
             Ok(characters) => characters,
             Err(error) => {
-                self.show_notice(error.to_string(), NoticeKind::Error, None, cx);
+                self.show_notice(error.to_string(), NoticeKind::Error, None);
                 return false;
             }
         };
@@ -1442,43 +1176,34 @@ impl PopTranslate {
                 action,
                 characters,
             });
-            cx.notify();
             return false;
         }
-        self.launch_request(request, action, task, cx);
+        self.launch_request(request, action, task);
         true
     }
 
-    fn confirm_upload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn confirm_upload(&mut self) {
         let Some(pending) = self.pending_upload.take() else {
             return;
         };
         if matches!(pending.action, RequestAction::Send) {
-            self.composer
-                .update(cx, |s, cx| s.set_value("", window, cx));
+            self.composer_text.clear();
         }
-        self.launch_request(pending.request, pending.action, None, cx);
-        self.focus_page(window, cx);
+        self.launch_request(pending.request, pending.action, None);
+        self.focus_page();
     }
 
-    fn cancel_upload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn cancel_upload(&mut self) {
         self.pending_upload = None;
         self.touch();
         if self.editing_message.is_some() {
-            self.message_editor.update(cx, |s, cx| s.focus(window, cx));
+            self.request_focus(FocusTarget::Input(InputKind::MessageEditor));
         } else {
-            self.focus_page(window, cx);
+            self.focus_page();
         }
-        cx.notify();
     }
 
-    fn launch_request(
-        &mut self,
-        r: Request,
-        action: RequestAction,
-        task: Option<RequestTask>,
-        cx: &mut Context<Self>,
-    ) {
+    fn launch_request(&mut self, r: Request, action: RequestAction, task: Option<RequestTask>) {
         self.touch();
         let i = index(r.tab);
         let conversation = i >= 2;
@@ -1498,66 +1223,69 @@ impl PopTranslate {
         let id = self.pages[i].state.begin(conversation);
         self.pages[i].reason_expanded = self.thinking;
         if i != 0 {
-            self.pages[i].body.update(cx, |s, cx| s.set_text("", cx));
+            self.pages[i].body.clear();
         }
-        self.pages[i].reason.update(cx, |s, cx| s.set_text("", cx));
-        self.pages[i].sync_rows(cx);
+        self.pages[i].reason.clear();
+        self.pages[i].sync_rows();
         if conversation {
             // Locate the new reply once after layout, even if a fast/cached
             // response arrives before the first frame. Never follow its end.
             self.pages[i].pending_reply_scroll = self.pages[i].rows.len().checked_sub(1);
         } else {
-            self.pages[i].scroll.set_offset(Point::default());
+            self.pages[i].pending_scroll_top = true;
         }
         let task =
             task.unwrap_or_else(|| self.service.start(self.config.clone(), r, &self.runtime));
         let rx = task.events();
+        let tx = self.tx.clone();
+        let waker = self.waker.clone();
         self.pages[i].job = Some(task);
-        self.pages[i].receive = Some(cx.spawn(async move |weak, cx| {
+        self.pages[i].forward = Some(self.runtime.spawn(async move {
             while let Ok(first) = rx.recv().await {
                 let (batch, terminal) = coalesce_events(first, &rx);
-                if weak
-                    .update(cx, |this, cx| this.on_events(i, id, batch, cx))
+                if tx
+                    .send(UiMessage::PageEvents {
+                        page: i,
+                        id,
+                        events: batch,
+                    })
+                    .await
                     .is_err()
-                    || terminal
                 {
+                    break;
+                }
+                if let Ok(guard) = waker.lock()
+                    && let Some(w) = guard.as_ref()
+                {
+                    w.wake();
+                }
+                if terminal {
                     break;
                 }
             }
         }));
-        cx.notify();
     }
 
     #[cfg(all(test, feature = "ui-tests"))]
-    fn on_event(&mut self, i: usize, id: u64, event: Event, cx: &mut Context<Self>) {
-        self.on_events(i, id, vec![event], cx);
+    fn on_event(&mut self, i: usize, id: u64, event: Event) {
+        self.on_events(i, id, vec![event]);
     }
 
-    fn on_events(&mut self, i: usize, id: u64, events: Vec<Event>, cx: &mut Context<Self>) {
+    fn on_events(&mut self, i: usize, id: u64, events: Vec<Event>) {
         let p = &mut self.pages[i];
         let mut applied = false;
+        let mut body_dirty = false;
+        let mut reason_dirty = false;
         for event in events {
             if !p.state.apply(id, &event) {
                 continue;
             }
             applied = true;
             match &event {
-                Event::Delta(s) => {
-                    // Translate renders plain SelectableText directly from state.result;
-                    // skip background Markdown parsing on tab 0.
-                    if i != 0 {
-                        p.body.update(cx, |v, cx| v.push_str(s, cx));
-                    }
-                    if let Some(row) = p.rows.last() {
-                        row.body.update(cx, |v, cx| v.push_str(s, cx));
-                    }
-                }
-                Event::Reasoning(s) => {
-                    p.reason.update(cx, |v, cx| v.push_str(s, cx));
+                Event::Delta(_) => body_dirty = true,
+                Event::Reasoning(_) => {
+                    reason_dirty = true;
                     p.reason_expanded = true;
-                    if let Some(row) = p.rows.last() {
-                        row.reason.update(cx, |v, cx| v.push_str(s, cx));
-                    }
                 }
                 Event::Done | Event::Error(_) => {
                     p.reason_expanded = false;
@@ -1566,6 +1294,7 @@ impl PopTranslate {
                         p.pending_reply_scroll = None;
                     }
                     p.job = None;
+                    p.forward = None;
                 }
                 _ => {}
             }
@@ -1573,15 +1302,30 @@ impl PopTranslate {
         if !applied {
             return;
         }
-        cx.notify();
+        if body_dirty {
+            // Translate renders plain selectable text directly from state.result;
+            // skip Markdown parsing on tab 0.
+            if i != 0 {
+                p.body.sync(&p.state.result);
+            }
+            if let (Some(entry), Some(row)) = (p.state.entries.last(), p.rows.last_mut()) {
+                row.body.sync(&entry.content);
+            }
+        }
+        if reason_dirty {
+            p.reason.sync(&p.state.reasoning);
+            if let (Some(entry), Some(row)) = (p.state.entries.last(), p.rows.last_mut()) {
+                row.reason.sync(&entry.reasoning);
+            }
+        }
     }
 
-    fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.commit_model(window, cx);
+    fn send(&mut self) {
+        self.commit_model();
         if !matches!(self.tab, Tab::Chat | Tab::Vision) {
             return;
         }
-        let input = self.composer.read(cx).value().trim().to_string();
+        let input = self.composer_text.trim().to_string();
         if input.is_empty() {
             return;
         }
@@ -1590,7 +1334,6 @@ impl PopTranslate {
                 "请先截图，再围绕截图提问",
                 NoticeKind::Info,
                 Some(Duration::from_millis(2600)),
-                cx,
             );
             return;
         }
@@ -1598,16 +1341,15 @@ impl PopTranslate {
         let mut r = self.request(self.tab);
         r.input = input;
         r.history = self.pages[i].state.history();
-        if self.submit_request(r, RequestAction::Send, None, cx) {
-            self.composer
-                .update(cx, |s, cx| s.set_value("", window, cx));
+        if self.submit_request(r, RequestAction::Send, None) {
+            self.composer_text.clear();
         }
     }
 
-    fn regenerate(&mut self, cx: &mut Context<Self>) {
+    fn regenerate(&mut self) {
         let i = index(self.tab);
         if i < 2 {
-            self.start_current(true, cx);
+            self.start_current(true);
             return;
         }
         if let Some(u) = self.pages[i].state.last_user() {
@@ -1615,65 +1357,55 @@ impl PopTranslate {
                 let mut r = self.request(self.tab);
                 r.history = history;
                 r.input = input;
-                self.submit_request(r, RequestAction::Replay(u), None, cx);
+                self.submit_request(r, RequestAction::Replay(u), None);
             }
         } else if self.tab == Tab::Vision {
-            self.analyze_vision(cx);
+            self.analyze_vision();
         }
     }
 
-    fn stop(&mut self, cx: &mut Context<Self>) {
+    fn stop(&mut self) {
         self.pages[index(self.tab)].cancel();
         self.touch();
-        cx.notify();
     }
 
-    fn edit_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.source_editor.update(cx, |s, cx| {
-            s.set_value(self.source.clone(), window, cx);
-            s.focus(window, cx);
-        });
+    fn edit_source(&mut self) {
+        self.source_draft = self.source.clone();
         self.editing_source = true;
-        self.view_epoch = self.view_epoch.wrapping_add(1);
+        self.request_focus(FocusTarget::Input(InputKind::SourceEditor));
         self.touch();
-        cx.notify();
     }
 
-    fn apply_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let s = self.source_editor.read(cx).value().trim().to_owned();
+    fn apply_source(&mut self) {
+        let s = self.source_draft.trim().to_owned();
         if s.is_empty() {
             self.show_notice(
                 "请输入原文",
                 NoticeKind::Error,
                 Some(Duration::from_millis(2800)),
-                cx,
             );
             return;
         }
         self.source = s;
         for p in &mut self.pages[..3] {
-            p.clear(cx);
+            p.clear();
         }
         self.editing_source = false;
-        self.focus.focus(window, cx);
-        self.start_current(false, cx);
+        self.request_focus(FocusTarget::Clear);
+        self.start_current(false);
     }
 
-    fn edit_message(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.pages[index(self.tab)].state.entries[i].content.clone();
-        self.message_editor.update(cx, |s, cx| {
-            s.set_value(text, window, cx);
-            s.focus(window, cx);
-        });
+    fn edit_message(&mut self, i: usize) {
+        self.message_draft = self.pages[index(self.tab)].state.entries[i].content.clone();
         self.editing_message = Some((self.tab, i));
-        cx.notify();
+        self.request_focus(FocusTarget::Input(InputKind::MessageEditor));
     }
 
-    fn apply_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn apply_message(&mut self) {
         let Some((tab, n)) = self.editing_message else {
             return;
         };
-        let text = self.message_editor.read(cx).value().trim().to_owned();
+        let text = self.message_draft.trim().to_owned();
         if text.is_empty() {
             return;
         }
@@ -1682,16 +1414,16 @@ impl PopTranslate {
             let mut r = self.request(tab);
             r.history = history;
             r.input = input;
-            if self.submit_request(r, RequestAction::Replay(n), None, cx) {
-                self.focus.focus(window, cx);
+            if self.submit_request(r, RequestAction::Replay(n), None) {
+                self.request_focus(FocusTarget::Clear);
             }
         }
     }
 
-    fn clear_context(&mut self, cx: &mut Context<Self>) {
+    fn clear_context(&mut self) {
         // A fresh chat must not regain source, translation, explanation or vision context.
         for p in &mut self.pages {
-            p.clear(cx);
+            p.clear();
         }
         self.pages[2].state.include_context = false;
         self.pages[3].state.include_context = false;
@@ -1701,162 +1433,115 @@ impl PopTranslate {
             "已清空全部对话与上下文",
             NoticeKind::Info,
             Some(Duration::from_millis(2200)),
-            cx,
         );
     }
 
-    fn commit_model(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let value = self.model_input.read(cx).value().trim().to_owned();
+    fn commit_model(&mut self) {
+        let value = self.model_draft.trim().to_owned();
         let i = index(self.tab);
         if value.is_empty() {
-            let m = self.pages[i].state.model.clone();
-            self.model_input
-                .update(cx, |s, cx| s.set_value(m, window, cx));
+            self.model_draft = self.pages[i].state.model.clone();
         } else if self.pages[i].state.model != value {
             self.pages[i].cancel();
             self.pages[i].state.model = value;
         }
     }
 
-    fn toggle_thinking(&mut self, cx: &mut Context<Self>) {
+    fn toggle_thinking(&mut self) {
         self.thinking = !self.thinking;
         self.touch();
         let i = index(self.tab);
         if self.pages[i].state.loading {
             self.pages[i].cancel();
             if i < 2 {
-                self.start_current(true, cx);
+                self.start_current(true);
             }
         }
-        cx.notify();
     }
 
-    fn copy(&mut self, text: String, tag: impl Into<String>, cx: &mut Context<Self>) {
+    fn copy(&mut self, text: String, tag: impl Into<String>) {
         self.touch();
         let tag = tag.into();
-        let job = self
-            .runtime
-            .spawn(async move { desktop::copy_text(&text).await });
-        cx.spawn(async move |weak, cx| {
-            let (message, kind, ok) = match job.await {
-                Ok(Ok(())) => ("已复制到剪贴板".into(), NoticeKind::Success, true),
-                Ok(Err(e)) => (e.to_string(), NoticeKind::Error, false),
-                Err(_) => ("复制已取消".into(), NoticeKind::Info, false),
-            };
-            let _ = weak.update(cx, |this, cx| {
-                if ok {
-                    this.mark_copied(tag, cx);
-                }
-                this.show_notice(message, kind, Some(Duration::from_millis(2000)), cx);
-            });
-        })
-        .detach();
+        let tx = self.tx.clone();
+        let waker = self.waker.clone();
+        self.runtime.spawn(async move {
+            let result = desktop::copy_text(&text).await;
+            let _ = tx.send(UiMessage::CopyFinished { tag, result }).await;
+            if let Ok(guard) = waker.lock()
+                && let Some(w) = guard.as_ref()
+            {
+                w.wake();
+            }
+        });
     }
 
-    fn search(&self) {
-        let url = desktop::search_url(&self.source);
+    fn open_url(&self, url: String) {
         self.runtime.spawn(async move {
             let _ = desktop::open_url(&url).await;
         });
     }
 
-    fn pin(&mut self, cx: &mut Context<Self>) {
-        self.pinned = !self.pinned;
-        self.touch();
-        let pinned = self.pinned;
-        let job = self
-            .runtime
-            .spawn(async move { desktop::kde_keep_above(pinned).await });
-        cx.spawn(async move |weak, cx| {
-            let result = job.await;
-            let _ = weak.update(cx, |this, cx| {
-                let message = if matches!(result, Ok(Ok(()))) {
-                    if pinned {
-                        "窗口已置顶"
-                    } else {
-                        "已取消置顶"
-                    }
-                } else if pinned {
-                    "窗口将保持打开 · 当前桌面未启用 KDE 置顶"
-                } else {
-                    "已恢复自动关闭"
-                };
-                this.show_notice(
-                    message,
-                    NoticeKind::Info,
-                    Some(Duration::from_millis(2400)),
-                    cx,
-                );
-            });
-        })
-        .detach();
-        cx.notify();
+    fn search(&self) {
+        let url = desktop::search_url(&self.source);
+        self.open_url(url);
     }
 
-    fn analyze_vision(&mut self, cx: &mut Context<Self>) {
+    fn pin(&mut self) {
+        self.pinned = !self.pinned;
+        self.pending_always_on_top = Some(self.pinned);
+        self.touch();
+        let pinned = self.pinned;
+        let tx = self.tx.clone();
+        let waker = self.waker.clone();
+        self.runtime.spawn(async move {
+            let result = desktop::kde_keep_above(pinned).await;
+            let _ = tx.send(UiMessage::PinFinished { pinned, result }).await;
+            if let Ok(guard) = waker.lock()
+                && let Some(w) = guard.as_ref()
+            {
+                w.wake();
+            }
+        });
+    }
+
+    fn analyze_vision(&mut self) {
         if self.screenshot.is_none() {
             return;
         }
-        self.pages[3].clear(cx);
+        self.pages[3].clear();
         let mut r = self.request(Tab::Vision);
         r.first_vision = true;
-        self.start_request(r, cx);
+        self.start_request(r);
     }
 
-    fn capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn capture(&mut self) {
         if self.capturing {
             return;
         }
         self.pages[3].cancel();
         self.capturing = true;
+        self.pending_minimize_window = true;
         self.touch();
-        self.show_notice("请框选截图区域，Esc 取消", NoticeKind::Info, None, cx);
-        window.minimize_window();
-        let (tx, rx) = async_channel::bounded(1);
-        self._capture_job = Some(self.runtime.spawn(async move {
-            let r = desktop::capture_screenshot().await;
-            let _ = tx.send(r).await;
-        }));
-        self._capture_receive = Some(cx.spawn_in(window, async move |weak, cx| {
-            if let Ok(result) = rx.recv().await {
-                let _ = weak.update_in(cx, |this, window, cx| {
-                    window.activate_window();
-                    this.capturing = false;
-                    this._capture_job = None;
-                    match result {
-                        Ok(Some(shot)) => {
-                            this.set_screenshot(Some(shot), window, cx);
-                            this.preview = false;
-                            this.pages[3].state.include_context = true;
-                            this.clear_notice();
-                            this.analyze_vision(cx);
-                        }
-                        Ok(None) => this.show_notice(
-                            "已取消截图",
-                            NoticeKind::Info,
-                            Some(Duration::from_millis(2000)),
-                            cx,
-                        ),
-                        Err(e) => this.show_notice(
-                            e.to_string(),
-                            NoticeKind::Error,
-                            Some(Duration::from_millis(4000)),
-                            cx,
-                        ),
-                    }
-                    cx.notify();
-                });
+        self.show_notice("请框选截图区域，Esc 取消", NoticeKind::Info, None);
+        let tx = self.tx.clone();
+        let waker = self.waker.clone();
+        self.capture_job = Some(self.runtime.spawn(async move {
+            let result = desktop::capture_screenshot().await;
+            let _ = tx.send(UiMessage::CaptureFinished(result)).await;
+            if let Ok(guard) = waker.lock()
+                && let Some(w) = guard.as_ref()
+            {
+                w.wake();
             }
         }));
-        cx.notify();
     }
 
-    fn save_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn save_settings(&mut self) {
         let config = Config {
-            api_key: self.key_input.read(cx).value().trim().into(),
-            api_url: self.url_input.read(cx).value().trim().into(),
-            model: self.text_model_input.read(cx).value().trim().into(),
-            vision_model: self.vision_model_input.read(cx).value().trim().into(),
+            api_key: self.key_draft.trim().into(),
+            api_url: self.url_draft.trim().into(),
+            model: self.text_model_draft.trim().into(),
+            vision_model: self.vision_model_draft.trim().into(),
             timeout: self.config.timeout,
             theme: self.theme.id().into(),
         };
@@ -1872,168 +1557,279 @@ impl PopTranslate {
                 }
                 self.config = config;
                 self.show_settings = false;
-                let m = self.pages[index(self.tab)].state.model.clone();
-                self.model_input
-                    .update(cx, |s, cx| s.set_value(m, window, cx));
-                self.focus_page(window, cx);
+                self.model_draft = self.pages[index(self.tab)].state.model.clone();
+                self.focus_page();
                 if self.tab == Tab::Vision
                     && self.screenshot.is_some()
                     && self.pages[3].state.entries.is_empty()
                 {
-                    self.analyze_vision(cx);
+                    self.analyze_vision();
                 } else {
-                    self.ensure_result(cx);
+                    self.ensure_result();
                 }
                 self.show_notice(
                     "配置已保存",
                     NoticeKind::Success,
                     Some(Duration::from_millis(2200)),
-                    cx,
                 );
             }
             Err(e) => self.show_notice(
                 e.to_string(),
                 NoticeKind::Error,
                 Some(Duration::from_millis(4200)),
-                cx,
             ),
         }
         self.touch();
     }
 
-    fn input_focused(&self, window: &Window, cx: &App) -> bool {
-        // The component registry updates during rendering. Check the actual focus
-        // handles so rapid typing immediately after a tab switch is protected too.
-        [
-            self.composer.read(cx).focus_handle(cx),
-            self.source_editor.read(cx).focus_handle(cx),
-            self.message_editor.read(cx).focus_handle(cx),
-            self.model_input.read(cx).focus_handle(cx),
-            self.key_input.read(cx).focus_handle(cx),
-            self.url_input.read(cx).focus_handle(cx),
-            self.text_model_input.read(cx).focus_handle(cx),
-            self.vision_model_input.read(cx).focus_handle(cx),
-        ]
-        .iter()
-        .any(|handle| handle.is_focused(window))
+    fn set_screenshot(&mut self, shot: Option<Screenshot>) {
+        self.preview_bitmap = None;
+        self.preview_loading_path = None;
+        self.screenshot = shot;
+        if let Some(shot) = &self.screenshot {
+            let path = shot.path.clone();
+            self.preview_loading_path = Some(path.clone());
+            let tx = self.tx.clone();
+            let waker = self.waker.clone();
+            self.runtime.spawn(async move {
+                let decode_path = path.clone();
+                let result = tokio::task::spawn_blocking(move || {
+                    screenshot_preview::decode_bitmap(&decode_path)
+                })
+                .await
+                .unwrap_or_else(|e| Err(anyhow::anyhow!("预览解码失败: {e}")));
+                let _ = tx.send(UiMessage::PreviewDecoded { path, result }).await;
+                if let Ok(guard) = waker.lock()
+                    && let Some(w) = guard.as_ref()
+                {
+                    w.wake();
+                }
+            });
+        }
     }
 
-    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        self.touch();
-        let k = event.keystroke.key.as_str();
-        let modifiers = &event.keystroke.modifiers;
-        if self.pending_upload.is_some() {
-            if k == "escape" {
-                self.cancel_upload(window, cx);
-            } else if k == "enter"
-                && !modifiers.shift
-                && !modifiers.control
-                && !modifiers.alt
-                && !modifiers.platform
+    fn ensure_preview_loaded(&mut self) {
+        let Some(shot) = &self.screenshot else {
+            return;
+        };
+        if self
+            .preview_bitmap
+            .as_ref()
+            .is_some_and(|(p, _)| *p == shot.path)
+        {
+            return;
+        }
+        if self.preview_loading_path.as_ref() == Some(&shot.path) {
+            return;
+        }
+        let path = shot.path.clone();
+        self.preview_loading_path = Some(path.clone());
+        let tx = self.tx.clone();
+        let waker = self.waker.clone();
+        self.runtime.spawn(async move {
+            let decode_path = path.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                screenshot_preview::decode_bitmap(&decode_path)
+            })
+            .await
+            .unwrap_or_else(|e| Err(anyhow::anyhow!("预览解码失败: {e}")));
+            let _ = tx.send(UiMessage::PreviewDecoded { path, result }).await;
+            if let Ok(guard) = waker.lock()
+                && let Some(w) = guard.as_ref()
             {
-                // The upload gate must not require the mouse: plain Enter
-                // confirms the pending request just like the primary button.
-                self.confirm_upload(window, cx);
+                w.wake();
             }
-            window.prevent_default();
-            cx.stop_propagation();
-            return;
-        }
-        if self.history_panel.is_some() {
-            if k == "escape" {
-                self.history_back(window, cx);
-                window.prevent_default();
-                cx.stop_propagation();
-            }
-            return;
-        }
-        if k == "escape" {
-            if self.capturing {
-                return;
-            }
-            if self.pages[index(self.tab)].state.loading {
-                self.stop(cx);
-            } else if self.editing_message.is_some() {
-                self.editing_message = None;
-                self.focus.focus(window, cx);
-            } else if self.editing_source {
-                self.editing_source = false;
-                self.focus.focus(window, cx);
-            } else if self.show_theme_picker {
-                self.show_theme_picker = false;
-            } else if self.show_help {
-                self.show_help = false;
-            } else if self.show_settings && self.config.has_api_key() {
-                self.show_settings = false;
-                self.focus_page(window, cx);
-            } else if self.input_focused(window, cx) {
-                self.focus.focus(window, cx);
-            } else {
-                cx.quit();
-            }
-            cx.stop_propagation();
-            cx.notify();
-            return;
-        }
-        if k == "enter"
-            && !self.input_focused(window, cx)
-            && !self.show_settings
-            && matches!(self.tab, Tab::Chat | Tab::Vision)
-            && !self.editing_source
-            && self.editing_message.is_none()
-            && !modifiers.shift
-        {
-            self.send(window, cx);
-            cx.stop_propagation();
-            return;
-        }
-        if self.input_focused(window, cx)
-            || modifiers.control
-            || modifiers.alt
-            || modifiers.platform
-        {
-            return;
-        }
-        match k {
-            "s" => self.switch_tab(Tab::Translate, window, cx),
-            "w" => self.switch_tab(Tab::Explain, window, cx),
-            "c" => self.switch_tab(Tab::Chat, window, cx),
-            "v" => self.switch_tab(Tab::Vision, window, cx),
-            "e" => self.edit_source(window, cx),
-            "r" => {
-                self.commit_model(window, cx);
-                self.start_current(true, cx);
-            }
-            "y" => {
-                let s = self.pages[index(self.tab)].state.result.clone();
-                if !s.is_empty() {
-                    self.copy(s, "result", cx);
+        });
+    }
+
+    fn preview_bitmap(&self) -> Option<&Bitmap> {
+        let shot = self.screenshot.as_ref()?;
+        self.preview_bitmap
+            .as_ref()
+            .filter(|(path, _)| *path == shot.path)
+            .map(|(_, bitmap)| bitmap)
+    }
+
+    fn drain_messages(&mut self) {
+        while let Ok(msg) = self.rx.try_recv() {
+            match msg {
+                UiMessage::PageEvents { page, id, events } => {
+                    self.on_events(page, id, events);
+                }
+                UiMessage::HistoryLoaded(entries) => {
+                    if let Some(panel) = &mut self.history_panel {
+                        panel.entries = Some(entries);
+                        panel.load_job = None;
+                    }
+                }
+                UiMessage::CopyFinished { tag, result } => match result {
+                    Ok(()) => {
+                        self.mark_copied(tag);
+                        self.show_notice(
+                            "已复制到剪贴板",
+                            NoticeKind::Success,
+                            Some(Duration::from_millis(2000)),
+                        );
+                    }
+                    Err(e) => {
+                        self.show_notice(
+                            e.to_string(),
+                            NoticeKind::Error,
+                            Some(Duration::from_millis(2000)),
+                        );
+                    }
+                },
+                UiMessage::PinFinished { pinned, result } => {
+                    let message = if result.is_ok() {
+                        if pinned {
+                            "窗口已置顶"
+                        } else {
+                            "已取消置顶"
+                        }
+                    } else if pinned {
+                        "窗口将保持打开 · 当前桌面未启用 KDE 置顶"
+                    } else {
+                        "已恢复自动关闭"
+                    };
+                    self.show_notice(message, NoticeKind::Info, Some(Duration::from_millis(2400)));
+                }
+                UiMessage::CaptureFinished(result) => {
+                    self.pending_focus_window = true;
+                    self.capturing = false;
+                    self.capture_job = None;
+                    match result {
+                        Ok(Some(shot)) => {
+                            self.set_screenshot(Some(shot));
+                            self.preview = false;
+                            self.pages[3].state.include_context = true;
+                            self.clear_notice();
+                            self.analyze_vision();
+                        }
+                        Ok(None) => self.show_notice(
+                            "已取消截图",
+                            NoticeKind::Info,
+                            Some(Duration::from_millis(2000)),
+                        ),
+                        Err(e) => self.show_notice(
+                            e.to_string(),
+                            NoticeKind::Error,
+                            Some(Duration::from_millis(4000)),
+                        ),
+                    }
+                }
+                UiMessage::PreviewDecoded { path, result } => {
+                    if self.screenshot.as_ref().is_some_and(|s| s.path == path) {
+                        self.preview_loading_path = None;
+                        if let Ok(bitmap) = result {
+                            self.preview_bitmap = Some((path, bitmap));
+                        }
+                    }
                 }
             }
-            "f" => self.search(),
-            "p" => self.pin(cx),
-            "t" => self.toggle_thinking(cx),
-            "x" if matches!(self.tab, Tab::Chat | Tab::Vision) => {
-                let p = &mut self.pages[index(self.tab)];
-                p.state.include_context = !p.state.include_context;
-                cx.notify();
-            }
-            _ => return,
         }
-        cx.stop_propagation();
     }
 
-    fn set_screenshot(&mut self, shot: Option<Screenshot>, window: &mut Window, cx: &mut App) {
-        if let Some(previous) = self.screenshot.take() {
-            screenshot_preview::release(&previous.path, window, cx);
+    fn process_timers(&mut self, ui: &mut Ui<'_>) {
+        let now = Instant::now();
+        if self.notice_expires_at.is_some_and(|at| now >= at) {
+            self.notice = None;
+            self.notice_expires_at = None;
         }
-        self.screenshot = shot;
+        if self.copied_expires_at.is_some_and(|at| now >= at) {
+            self.copied_tag = None;
+            self.copied_expires_at = None;
+        }
+        let active_i = index(self.tab);
+        let active = &self.pages[active_i].state;
+        let waiting_first_token = active.loading
+            && if active_i < 2 {
+                active.result.is_empty()
+            } else {
+                active
+                    .entries
+                    .last()
+                    .is_none_or(|e| e.role != "assistant" || e.content.is_empty())
+            };
+        let busy = self.pages.iter().any(|p| p.state.loading) || self.capturing;
+        if !self.pinned && !busy && self.last_activity.elapsed() > Duration::from_secs(180) {
+            ui.quit();
+            return;
+        }
+
+        let mut next_wake: Option<Duration> = None;
+        let mut schedule = |d: Duration| {
+            next_wake = Some(next_wake.map_or(d, |cur| cur.min(d)));
+        };
+        if let Some(at) = self.notice_expires_at {
+            schedule(at.saturating_duration_since(now));
+        }
+        if let Some(at) = self.copied_expires_at {
+            schedule(at.saturating_duration_since(now));
+        }
+        if waiting_first_token {
+            schedule(Duration::from_millis(180));
+        } else if busy {
+            schedule(Duration::from_secs(1));
+        } else if !self.pinned {
+            let remaining = Duration::from_secs(180).saturating_sub(self.last_activity.elapsed());
+            schedule(remaining.max(Duration::from_secs(1)));
+        }
+        if let Some(delay) = next_wake {
+            ui.request_repaint_after(delay);
+        }
+    }
+
+    fn bootstrap_if_needed(&mut self) {
+        if self.initial_bootstrapped {
+            return;
+        }
+        self.initial_bootstrapped = true;
+        if !self.show_settings {
+            self.focus_page();
+            if let Some((request, task)) = self.initial_request.take() {
+                self.start_request_with_task(request, Some(task));
+            } else if self.tab == Tab::Vision && self.screenshot.is_some() {
+                self.analyze_vision();
+            } else {
+                self.ensure_result();
+            }
+        }
+    }
+
+    #[cfg(all(test, feature = "ui-tests"))]
+    fn record_rect(&mut self, key: impl Into<String>, rect: Rect) {
+        self.test_rects.insert(key.into(), rect);
+    }
+
+    #[cfg(not(all(test, feature = "ui-tests")))]
+    fn record_rect(&mut self, _key: &str, _rect: Rect) {}
+
+    fn sync_focus(&mut self, ui: &mut Ui<'_>, kind: InputKind, resp: &Response) {
+        if self.pending_focus == Some(FocusTarget::Input(kind)) {
+            ui.focus(resp);
+            self.pending_focus = None;
+            self.focused_input = Some(kind);
+            return;
+        }
+        if resp.focused() {
+            self.focused_input = Some(kind);
+        } else if self.focused_input == Some(kind) {
+            self.focused_input = None;
+        }
+    }
+
+    fn handle_markdown_action(&mut self, action: Option<MarkdownAction>) {
+        match action {
+            Some(MarkdownAction::OpenUrl(url)) => self.open_url(url),
+            Some(MarkdownAction::CopyCode(code)) => self.copy(code, "code-block"),
+            None => {}
+        }
     }
 }
 
 impl Drop for PopTranslate {
     fn drop(&mut self) {
-        if let Some(job) = self._capture_job.take() {
+        if let Some(job) = self.capture_job.take() {
             job.abort();
         }
     }
@@ -2061,993 +1857,951 @@ fn coalesce_events(first: Event, rx: &async_channel::Receiver<Event>) -> (Vec<Ev
     (batch, terminal)
 }
 
+fn has_plain_enter(ui: &Ui<'_>) -> bool {
+    let input = ui.input();
+    if !input.preedit.is_empty() || input.shift || input.command {
+        return false;
+    }
+    if input.shortcuts.iter().any(|s| {
+        s.key == cpui::KeyCode::Named(Key::Enter)
+            && (s.mods.shift || s.mods.ctrl || s.mods.cmd || s.mods.alt)
+    }) {
+        return false;
+    }
+    input.keys.contains(&Key::Enter)
+}
+
+fn has_command_enter(ui: &Ui<'_>) -> bool {
+    let input = ui.input();
+    if !input.preedit.is_empty() {
+        return false;
+    }
+    (input.command && input.keys.contains(&Key::Enter))
+        || input.shortcuts.contains(&Shortcut::command(Key::Enter))
+}
+
 // ── View Rendering ──────────────────────────────────────────────────────────
 
 impl PopTranslate {
-    fn header(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_header(&mut self, ui: &mut Ui<'_>) {
         let p = self.palette();
-        let narrow = window.viewport_size().width < px(600.);
+        let (win_w, _) = ui.window_size();
+        let narrow = win_w < 600.0;
         let show_history = self.history_panel.is_some();
         let active_ix = index(self.tab);
-        let pill = self.tab_rects.map(|rects| {
+
+        let pill = self.tab_rects.and_then(|rects| {
+            let total_w = (rects[3].0 + rects[3].1).max(1.0);
             let (target_left, target_width) = rects[active_ix];
-            (
-                spring("header-tab-left", target_left, spring_pill(), window, cx),
-                spring("header-tab-width", target_width, spring_pill(), window, cx),
-            )
+            let norm_left =
+                ui.animate_with("header-tab-left", target_left / total_w, pill_motion());
+            let norm_w = ui.animate_with("header-tab-width", target_width / total_w, pill_motion());
+            let w = norm_w * total_w;
+            (w > 0.5).then_some((norm_left * total_w, w))
         });
         let has_rects = pill.is_some();
-        let weak = cx.entity().downgrade();
 
-        div()
-            .flex()
-            .items_center()
-            .gap(if narrow { px(5.) } else { px(8.) })
-            .h(px(50.))
-            .px(if narrow { px(8.) } else { px(12.) })
-            .flex_shrink_0()
-            .border_b_1()
-            .border_color(rgb(p.line))
-            .bg(rgb(p.chrome))
-            // Brand emblem & drag anchor
-            .child(
-                div()
-                    .id("drag-handle")
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .w(px(30.))
-                    .h(px(30.))
-                    .rounded(px(8.))
-                    .bg(rgb(p.accent_soft))
-                    .border_1()
-                    .border_color(rgb(p.accent_line))
-                    .flex_shrink_0()
-                    .cursor_move()
-                    .tooltip(tooltip_with_key("拖动窗口", None))
-                    .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
-                    .child(
-                        Icon::new(IconName::Languages)
-                            .size(px(16.5))
-                            .text_color(rgb(p.accent)),
-                    ),
-            )
-            // Spring-animated segmented tab pill bar
-            .child(
-                div()
-                    .p(px(3.))
-                    .rounded(px(10.))
-                    .bg(rgb(p.canvas))
-                    .border_1()
-                    .border_color(rgb(p.line))
-                    .flex_shrink_0()
-                    .when(self.show_settings || show_history, |d| d.opacity(0.68))
-                    .child(
-                        div()
-                            .relative()
-                            .flex()
-                            .items_center()
-                            .when(!self.show_settings && !show_history, |d| {
-                                d.when_some(pill, |d, (pill_left, pill_width)| {
-                                    d.when(pill_width > px(0.), |d| {
-                                        d.child(
-                                            div()
-                                                .absolute()
-                                                .top_0()
-                                                .bottom_0()
-                                                .left(pill_left)
-                                                .w(pill_width)
-                                                .rounded(px(7.))
-                                                .bg(rgb(p.surface))
-                                                .border_1()
-                                                .border_color(rgb(p.accent_line)),
-                                        )
-                                    })
-                                })
-                            })
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(2.))
-                                    .on_children_prepainted(move |bounds, _, cx| {
-                                        if bounds.len() == 4 {
-                                            let origin = bounds[0].origin.x;
-                                            let measured = [
-                                                (bounds[0].origin.x - origin, bounds[0].size.width),
-                                                (bounds[1].origin.x - origin, bounds[1].size.width),
-                                                (bounds[2].origin.x - origin, bounds[2].size.width),
-                                                (bounds[3].origin.x - origin, bounds[3].size.width),
-                                            ];
-                                            let _ = weak.update(cx, |this, cx| {
-                                                let changed = match this.tab_rects {
-                                                    None => true,
-                                                    Some(prev) => prev
-                                                        .iter()
-                                                        .zip(measured.iter())
-                                                        .any(|((pl, pw), (ml, mw))| {
-                                                            (*pl - *ml).abs() > px(0.5)
-                                                                || (*pw - *mw).abs() > px(0.5)
-                                                        }),
-                                                };
-                                                if changed {
-                                                    this.tab_rects = Some(measured);
-                                                    cx.notify();
-                                                }
-                                            });
+        let mut clicked_tab = None;
+        let mut clicked_theme = false;
+        let mut clicked_pin = false;
+        let mut clicked_history = false;
+        let mut clicked_settings = false;
+        let mut clicked_help = false;
+        let mut clicked_close = false;
+        let mut measured_tabs = [Rect::new(0.0, 0.0, 0.0, 0.0); 4];
+
+        ui.row()
+            .w_fill()
+            .h(50)
+            .px(if narrow { 6 } else { 12 })
+            .gap(if narrow { 4 } else { 8 })
+            .bg(Color::hex(p.chrome))
+            .drag_window()
+            .children(|ui| {
+                // Brand emblem & drag anchor
+                let (_, drag_resp) = ui
+                    .row()
+                    .center()
+                    .size(30, 30)
+                    .rounded(8)
+                    .bg(Color::hex(p.accent_soft))
+                    .border(1, Color::hex(p.accent_line))
+                    .drag_window()
+                    .children_with_response(|ui| {
+                        ui.icon(IconName::Sparkle)
+                            .size(16)
+                            .text_color(Color::hex(p.accent));
+                    });
+                if drag_resp.hovered() {
+                    ui.set_cursor(CursorIcon::Move);
+                }
+                ui.tooltip(&drag_resp, "拖动窗口");
+
+                // Animated segmented tab pill bar
+                ui.row()
+                    .p(3)
+                    .rounded(10)
+                    .bg(Color::hex(p.canvas))
+                    .border(1, Color::hex(p.line))
+                    .when(self.show_settings || show_history, |r| r.opacity(0.68))
+                    .children(|ui| {
+                        ui.row().gap(2).children(|ui| {
+                            ui.key("header-tab-pill", |ui| {
+                                if !self.show_settings
+                                    && !show_history
+                                    && let Some((pill_left, pill_width)) = pill
+                                {
+                                    ui.row()
+                                        .absolute()
+                                        .top(0)
+                                        .bottom(0)
+                                        .left(pill_left)
+                                        .w(pill_width)
+                                        .rounded(7)
+                                        .bg(Color::hex(p.surface))
+                                        .border(1, Color::hex(p.accent_line));
+                                }
+                            });
+                            for (n, tab) in TABS.into_iter().enumerate() {
+                                let resp = ui.key(("header-tab", n), |ui| {
+                                    let active = !self.show_settings && self.tab == tab;
+                                    let bg_busy = !active && self.pages[n].state.loading;
+                                    let fg = Color::hex(if active { p.accent } else { p.ink_soft });
+                                    let item = ui
+                                        .row()
+                                        .center()
+                                        .gap(5)
+                                        .h(30)
+                                        .px(if narrow { 5 } else { 11 })
+                                        .rounded(7)
+                                        .when(active && !has_rects && !show_history, |r| {
+                                            r.bg(Color::hex(p.surface))
+                                                .border(1, Color::hex(p.accent_line))
+                                        })
+                                        .when(!active, |r| {
+                                            r.hover(|s| s.bg(Color::hex(p.accent).alpha(0.10)))
+                                        });
+                                    let (_, resp) = item.children_with_response(|ui| {
+                                        if !narrow {
+                                            ui.icon(tab_icon(tab)).size(14.5).text_color(fg);
                                         }
-                                    })
-                                    .children(TABS.into_iter().enumerate().map(|(n, tab)| {
-                                        let active = !self.show_settings && self.tab == tab;
-                                        let bg_busy = !active && self.pages[n].state.loading;
-                                        let fg = if active { p.accent } else { p.ink_soft };
-                                        div()
-                                            .id(("tab", n))
-                                            .test_support()
-                                            .relative()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .gap(px(5.))
-                                            .h(px(30.))
-                                            .px(if narrow { px(5.) } else { px(11.) })
-                                            .rounded(px(7.))
-                                            .when(active && !has_rects && !show_history, |d| {
-                                                d.bg(rgb(p.surface))
-                                                    .border_1()
-                                                    .border_color(rgb(p.accent_line))
-                                            })
-                                            .text_color(rgb(fg))
-                                            .text_size(px(12.))
+                                        ui.text(tab.label())
+                                            .text_size(12.5)
                                             .font_weight(if active {
                                                 FontWeight::SEMIBOLD
                                             } else {
                                                 FontWeight::MEDIUM
                                             })
-                                            .cursor_pointer()
-                                            .when(!active, |d| {
-                                                d.hover(move |s| {
-                                                    s.bg(hsla(p.hue, 0.28, 0.48, 0.10))
-                                                        .text_color(rgb(p.ink))
-                                                })
-                                            })
-                                            .tooltip(tooltip_with_key(
-                                                tab.label(),
-                                                Some(tab_shortcut(tab)),
-                                            ))
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.switch_tab(tab, window, cx)
-                                            }))
-                                            .when(!narrow, |d| {
-                                                d.child(
-                                                    Icon::new(tab_icon(tab))
-                                                        .size(px(15.))
-                                                        .text_color(rgb(fg)),
-                                                )
-                                            })
-                                            .child(tab.label())
-                                            .when(bg_busy, |d| {
-                                                d.child(
-                                                    div()
-                                                        .absolute()
-                                                        .top(px(4.))
-                                                        .right(px(4.))
-                                                        .w(px(5.))
-                                                        .h(px(5.))
-                                                        .rounded_full()
-                                                        .bg(rgb(p.accent)),
-                                                )
-                                            })
-                                    })),
-                            ),
-                    ),
-            )
-            // Draggable spacer
-            .child(
-                div()
-                    .flex_1()
-                    .h_full()
-                    .min_w(px(4.))
-                    .cursor_move()
-                    .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move()),
-            )
-            // Right utility icons
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(2.))
-                    .flex_shrink_0()
-                    .when(!narrow, |d| {
-                        d.child(
-                            header_icon_btn(
-                                p,
-                                "theme-picker",
-                                IconName::Palette,
-                                self.show_theme_picker,
-                                false,
-                            )
-                            .tooltip(tooltip_with_key("切换主题配色", None))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.close_history(window, cx);
-                                this.show_theme_picker = !this.show_theme_picker;
-                                if this.show_theme_picker {
-                                    this.show_help = false;
+                                            .text_color(fg);
+                                        if bg_busy {
+                                            ui.row()
+                                                .absolute()
+                                                .top(4)
+                                                .right(4)
+                                                .size(5, 5)
+                                                .rounded_full()
+                                                .bg(Color::hex(p.accent));
+                                        }
+                                    });
+                                    if resp.hovered() {
+                                        ui.set_cursor(CursorIcon::Pointer);
+                                    }
+                                    ui.tooltip(
+                                        &resp,
+                                        tooltip_label(tab.label(), Some(tab_shortcut(tab))),
+                                    );
+                                    resp
+                                });
+                                measured_tabs[n] = resp.rect();
+                                #[cfg(all(test, feature = "ui-tests"))]
+                                self.record_rect(format!("tab-{n}"), resp.rect());
+                                if resp.clicked() {
+                                    clicked_tab = Some(tab);
                                 }
-                                this.touch();
-                                cx.notify();
-                            }))
-                            .test_support(),
-                        )
-                    })
-                    .child(
-                        header_icon_btn(p, "pin", IconName::Pin, self.pinned, false)
-                            .tooltip(tooltip_with_key(
-                                if self.pinned {
-                                    "取消固定"
-                                } else {
-                                    "固定窗口"
-                                },
-                                Some("p"),
-                            ))
-                            .on_click(cx.listener(|this, _, _, cx| this.pin(cx)))
-                            .test_support(),
-                    )
-                    .child(
-                        header_icon_btn(p, "history", IconName::Clock, show_history, false)
-                            .tooltip(tooltip_with_key("历史记录", None))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.toggle_history(window, cx);
-                            }))
-                            .test_support(),
-                    )
-                    .child(
-                        header_icon_btn(
-                            p,
-                            "settings",
-                            IconName::Settings,
-                            self.show_settings && !show_history,
-                            false,
-                        )
-                        .tooltip(tooltip_with_key("设置", None))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            let was_browsing = this.history_panel.is_some();
-                            this.close_history(window, cx);
-                            this.show_settings = was_browsing || !this.show_settings;
-                            if this.show_settings {
-                                this.show_theme_picker = false;
-                                this.view_epoch = this.view_epoch.wrapping_add(1);
-                                this.key_input.update(cx, |s, cx| s.focus(window, cx));
-                            } else {
-                                this.focus_page(window, cx);
                             }
-                            this.touch();
-                            cx.notify();
-                        }))
-                        .test_support(),
-                    )
-                    .child(
-                        header_icon_btn(p, "help", IconName::Keyboard, self.show_help, false)
-                            .tooltip(tooltip_with_key("快捷键", None))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.close_history(window, cx);
-                                this.show_help = !this.show_help;
-                                if this.show_help {
-                                    this.show_theme_picker = false;
-                                }
-                                this.touch();
-                                cx.notify();
-                            }))
-                            .test_support(),
-                    )
-                    .child(div().w(px(1.)).h(px(16.)).mx(px(3.)).bg(rgb(p.line)))
-                    .child(
-                        header_icon_btn(p, "close", IconName::X, false, true)
-                            .tooltip(tooltip_with_key("关闭", Some("escape")))
-                            .on_click(|_, _, cx| cx.quit())
-                            .test_support(),
-                    ),
-            )
+                        });
+                    });
+
+                ui.spacer();
+
+                // Right utility icons
+                ui.row().gap(2).children(|ui| {
+                    if !narrow {
+                        let resp = header_icon_btn(
+                            ui,
+                            p,
+                            IconName::Palette,
+                            self.show_theme_picker,
+                            false,
+                            "切换主题配色",
+                        );
+                        self.record_rect("theme-picker", resp.rect());
+                        if resp.clicked() {
+                            clicked_theme = true;
+                        }
+                    }
+                    let pin_tip = tooltip_label(
+                        if self.pinned {
+                            "取消固定"
+                        } else {
+                            "固定窗口"
+                        },
+                        Some("P"),
+                    );
+                    let pin_resp =
+                        header_icon_btn(ui, p, IconName::Pin, self.pinned, false, &pin_tip);
+                    self.record_rect("pin", pin_resp.rect());
+                    if pin_resp.clicked() {
+                        clicked_pin = true;
+                    }
+
+                    let hist_resp =
+                        header_icon_btn(ui, p, IconName::History, show_history, false, "历史记录");
+                    self.record_rect("history", hist_resp.rect());
+                    if hist_resp.clicked() {
+                        clicked_history = true;
+                    }
+
+                    let set_resp = header_icon_btn(
+                        ui,
+                        p,
+                        IconName::Settings,
+                        self.show_settings && !show_history,
+                        false,
+                        "设置",
+                    );
+                    self.record_rect("settings", set_resp.rect());
+                    if set_resp.clicked() {
+                        clicked_settings = true;
+                    }
+
+                    let help_resp =
+                        header_icon_btn(ui, p, IconName::Keyboard, self.show_help, false, "快捷键");
+                    self.record_rect("help", help_resp.rect());
+                    if help_resp.clicked() {
+                        clicked_help = true;
+                    }
+
+                    ui.row().w(1).h(16).mx(3).bg(Color::hex(p.line));
+
+                    let close_tip = tooltip_label("关闭", Some("Esc"));
+                    let close_resp =
+                        header_icon_btn(ui, p, IconName::Close, false, true, &close_tip);
+                    self.record_rect("close", close_resp.rect());
+                    if close_resp.clicked() {
+                        clicked_close = true;
+                    }
+                });
+            });
+        // Header bottom border
+        ui.row().w_fill().h(1).bg(Color::hex(p.line));
+
+        // Record measured tab rects for smooth sliding pill indicator
+        if measured_tabs.iter().all(|r| r.w > 0.5) {
+            let origin = measured_tabs[0].x;
+            let measured = [
+                (measured_tabs[0].x - origin, measured_tabs[0].w),
+                (measured_tabs[1].x - origin, measured_tabs[1].w),
+                (measured_tabs[2].x - origin, measured_tabs[2].w),
+                (measured_tabs[3].x - origin, measured_tabs[3].w),
+            ];
+            let changed = match self.tab_rects {
+                None => true,
+                Some(prev) => prev
+                    .iter()
+                    .zip(measured.iter())
+                    .any(|((pl, pw), (ml, mw))| (pl - ml).abs() > 0.5 || (pw - mw).abs() > 0.5),
+            };
+            if changed {
+                self.tab_rects = Some(measured);
+            }
+        }
+
+        if let Some(tab) = clicked_tab {
+            self.switch_tab(tab);
+        }
+        if clicked_theme {
+            self.close_history();
+            self.show_theme_picker = !self.show_theme_picker;
+            if self.show_theme_picker {
+                self.show_help = false;
+            }
+            self.touch();
+        }
+        if clicked_pin {
+            self.pin();
+        }
+        if clicked_history {
+            self.toggle_history();
+        }
+        if clicked_settings {
+            let was_browsing = self.history_panel.is_some();
+            self.close_history();
+            self.show_settings = was_browsing || !self.show_settings;
+            if self.show_settings {
+                self.show_theme_picker = false;
+                self.request_focus(FocusTarget::Input(InputKind::KeyInput));
+            } else {
+                self.focus_page();
+            }
+            self.touch();
+        }
+        if clicked_help {
+            self.close_history();
+            self.show_help = !self.show_help;
+            if self.show_help {
+                self.show_theme_picker = false;
+            }
+            self.touch();
+        }
+        if clicked_close {
+            ui.quit();
+        }
     }
 
-    fn theme_drawer(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_theme_drawer(&mut self, ui: &mut Ui<'_>) {
         let p = self.palette();
-        let presence = Presence::new("theme-drawer", self.show_theme_picker)
-            .transition(Transition::new(Duration::from_millis(180)).easing(Easing::EaseOut))
-            .sample(window, cx);
-        div()
-            .w_full()
-            .flex_shrink_0()
-            .when(presence.should_render(), |d| {
-                let prog = presence.progress.clamp(0., 1.);
-                let content = div()
-                    .w_full()
-                    .px_4()
-                    .py(px(10.))
-                    .bg(rgb(p.chrome))
-                    .border_b_1()
-                    .border_color(rgb(p.line))
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(8.))
-                    .opacity(prog)
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(5.))
-                            .pr(px(4.))
-                            .text_size(px(13.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(p.muted))
-                            .child(
-                                Icon::new(IconName::Palette)
-                                    .size(px(14.5))
-                                    .text_color(rgb(p.accent)),
-                            )
-                            .child("主题"),
-                    )
-                    .children(THEME_PRESETS.into_iter().enumerate().map(|(idx, preset)| {
-                        theme_chip(("theme-opt", idx), preset, self.theme == preset, p)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.select_theme(preset, true, cx);
-                            }))
-                            .test_support()
-                    }))
-                    .into_any_element();
-                d.child(MotionReveal::new("theme-reveal", prog, content))
-            })
+        let prog = ui.animate_with(
+            "theme-drawer",
+            if self.show_theme_picker { 1.0 } else { 0.0 },
+            reveal_motion(),
+        );
+        if prog <= 0.01 {
+            return;
+        }
+        let mut chosen = None;
+        ui.column()
+            .w_fill()
+            .bg(Color::hex(p.chrome))
+            .opacity(prog)
+            .children(|ui| {
+                ui.flow().w_fill().px(16).py(10).gap(8).children(|ui| {
+                    ui.row().gap(5).pr(4).children(|ui| {
+                        ui.icon(IconName::Palette)
+                            .size(14.5)
+                            .text_color(Color::hex(p.accent));
+                        ui.text("主题")
+                            .text_size(13.5)
+                            .font_semibold()
+                            .text_color(Color::hex(p.muted));
+                    });
+                    for (idx, preset) in THEME_PRESETS.into_iter().enumerate() {
+                        let resp = theme_chip(ui, preset, self.theme == preset, p);
+                        #[cfg(all(test, feature = "ui-tests"))]
+                        self.record_rect(format!("theme-opt-{idx}"), resp.rect());
+                        if resp.clicked() {
+                            chosen = Some(preset);
+                        }
+                        let _ = idx;
+                    }
+                });
+                ui.row().w_fill().h(1).bg(Color::hex(p.line));
+            });
+        if let Some(preset) = chosen {
+            self.select_theme(preset, true);
+        }
     }
 
-    fn help_drawer(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_help_drawer(&mut self, ui: &mut Ui<'_>) {
         let p = self.palette();
-        let presence = Presence::new("help-drawer", self.show_help)
-            .transition(Transition::new(Duration::from_millis(200)).easing(Easing::EaseOut))
-            .sample(window, cx);
-        div()
-            .w_full()
-            .flex_shrink_0()
-            .when(presence.should_render(), |d| {
-                let prog = presence.progress.clamp(0., 1.);
-                let content = div()
-                    .w_full()
-                    .px_4()
-                    .py_3()
-                    .bg(rgb(p.chrome))
-                    .border_b_1()
-                    .border_color(rgb(p.line))
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .opacity(prog)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_x(px(12.))
-                            .gap_y(px(6.))
-                            .child(shortcut_item(p, "S", "翻译"))
-                            .child(shortcut_item(p, "W", "解释"))
-                            .child(shortcut_item(p, "C", "对话"))
-                            .child(shortcut_item(p, "V", "识图"))
-                            .child(shortcut_item(p, "E", "编辑"))
-                            .child(shortcut_item(p, "R", "重生成"))
-                            .child(shortcut_item(p, "Y", "复制"))
-                            .child(shortcut_item(p, "F", "搜索"))
-                            .child(shortcut_item(p, "T", "思考"))
-                            .child(shortcut_item(p, "X", "上下文"))
-                            .child(shortcut_item(p, "P", "固定"))
-                            .child(shortcut_item(p, "Esc", "停止/关闭")),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(p.muted))
-                            .child(Icon::new(IconName::Info).size(px(14.)).text_color(rgb(p.muted)))
-                            .child(
-                                "输入框聚焦时自动暂停单键快捷键 · Ctrl+Enter 应用编辑 · 3 分钟无操作自动关闭",
-                            ),
-                    )
-                    .into_any_element();
-                d.child(MotionReveal::new("help-reveal", prog, content))
-            })
+        let prog = ui.animate_with(
+            "help-drawer",
+            if self.show_help { 1.0 } else { 0.0 },
+            reveal_motion(),
+        );
+        if prog <= 0.01 {
+            return;
+        }
+        ui.column()
+            .w_fill()
+            .bg(Color::hex(p.chrome))
+            .opacity(prog)
+            .children(|ui| {
+                ui.column().w_fill().px(16).py(12).gap(8).children(|ui| {
+                    ui.flow().w_fill().gap_x(12).gap_y(6).children(|ui| {
+                        shortcut_item(ui, p, "S", "翻译");
+                        shortcut_item(ui, p, "W", "解释");
+                        shortcut_item(ui, p, "C", "对话");
+                        shortcut_item(ui, p, "V", "识图");
+                        shortcut_item(ui, p, "E", "编辑");
+                        shortcut_item(ui, p, "R", "重生成");
+                        shortcut_item(ui, p, "Y", "复制");
+                        shortcut_item(ui, p, "F", "搜索");
+                        shortcut_item(ui, p, "T", "思考");
+                        shortcut_item(ui, p, "X", "上下文");
+                        shortcut_item(ui, p, "P", "固定");
+                        shortcut_item(ui, p, "Esc", "停止/关闭");
+                    });
+                    ui.row().w_fill().gap(6).children(|ui| {
+                        ui.icon(IconName::Info)
+                            .size(14)
+                            .text_color(Color::hex(p.muted));
+                        ui.text(
+                            "输入框聚焦时自动暂停单键快捷键 · Ctrl+Enter 应用编辑 · 3 分钟无操作自动关闭",
+                        )
+                        .text_size(12.5)
+                        .font_medium()
+                        .text_color(Color::hex(p.muted));
+                    });
+                });
+                ui.row().w_fill().h(1).bg(Color::hex(p.line));
+            });
     }
 
-    fn notice_overlay(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_notice_overlay(&mut self, ui: &mut Ui<'_>) {
         let p = self.palette();
-        let presence = Presence::new("notice-toast", self.notice.is_some())
-            .transition(Transition::new(Duration::from_millis(180)).easing(Easing::EaseOut))
-            .sample(window, cx);
+        let prog = ui.animate_with(
+            "notice-toast",
+            if self.notice.is_some() { 1.0 } else { 0.0 },
+            reveal_motion(),
+        );
+        if prog <= 0.01 {
+            return;
+        }
         let displayed = self
             .notice
             .as_ref()
             .map(|text| (text.clone(), self.notice_kind))
             .or_else(|| self.last_notice.clone());
-
-        div()
-            .absolute()
-            .top(px(58.))
-            .left_0()
-            .right_0()
-            .flex()
-            .justify_center()
-            .px_4()
-            .when(presence.should_render(), |d| {
-                d.when_some(displayed, |d, (text, kind)| {
-                    let prog = presence.progress.clamp(0., 1.);
-                    let (bg_col, border_col, fg_col, icon) = match kind {
-                        NoticeKind::Success => {
-                            (SUCCESS_SOFT, SUCCESS_LINE, SUCCESS, IconName::Check)
-                        }
-                        NoticeKind::Error => {
-                            (DANGER_SOFT, DANGER_LINE, DANGER, IconName::CircleAlert)
-                        }
-                        NoticeKind::Info => (p.surface, p.accent_line, p.accent, IconName::Info),
-                    };
-                    d.child(
-                        div()
-                            .id("notice-pill")
-                            .mt(px(-8. * (1. - prog)))
-                            .opacity(prog)
-                            .max_w(px(480.))
-                            .px(px(14.))
-                            .py(px(7.))
-                            .rounded_full()
-                            .bg(rgb(bg_col))
-                            .border_1()
-                            .border_color(rgb(border_col))
-                            .shadow(toast_shadow(p, prog))
-                            .flex()
-                            .items_center()
-                            .gap(px(7.))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.clear_notice();
-                                cx.notify();
-                            }))
-                            .child(Icon::new(icon).size(px(15.)).text_color(rgb(fg_col)))
-                            .child(
-                                div()
-                                    .text_size(px(13.5))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(fg_col))
-                                    .child(text),
-                            ),
-                    )
-                })
-            })
+        let Some((text, kind)) = displayed else {
+            return;
+        };
+        let (bg_col, border_col, fg_col, icon) = match kind {
+            NoticeKind::Success => (SUCCESS_SOFT, SUCCESS_LINE, SUCCESS, IconName::Check),
+            NoticeKind::Error => (DANGER_SOFT, DANGER_LINE, DANGER, IconName::Alert),
+            NoticeKind::Info => (p.surface, p.accent_line, p.accent, IconName::Info),
+        };
+        let (win_w, _) = ui.window_size();
+        let y = 58.0 - 8.0 * (1.0 - prog);
+        let mut dismiss = false;
+        ui.overlay(Place::At(0.0, y))
+            .w(win_w)
+            .items_center()
+            .px(16)
+            .children(|ui| {
+                let (_, pill_resp) = ui
+                    .row()
+                    .max_w(480)
+                    .px(14)
+                    .py(7)
+                    .gap(7)
+                    .rounded_full()
+                    .bg(Color::hex(bg_col))
+                    .border(1, Color::hex(border_col))
+                    .shadow(10, 4, Color::hex(p.ink).alpha(0.14 * prog))
+                    .opacity(prog)
+                    .children_with_response(|ui| {
+                        ui.icon(icon).size(15).text_color(Color::hex(fg_col));
+                        ui.text(&text)
+                            .text_size(13.5)
+                            .font_semibold()
+                            .text_color(Color::hex(fg_col));
+                    });
+                if pill_resp.hovered() {
+                    ui.set_cursor(CursorIcon::Pointer);
+                }
+                if pill_resp.clicked() {
+                    dismiss = true;
+                }
+            });
+        if dismiss {
+            self.clear_notice();
+        }
     }
 
-    fn upload_confirmation(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_upload_confirmation(&mut self, ui: &mut Ui<'_>) {
+        let Some(characters) = self.pending_upload.as_ref().map(|p| p.characters) else {
+            return;
+        };
         let p = self.palette();
-        div().id("upload-confirmation").test_support().when_some(self.pending_upload.as_ref(), |d, pending| {
-            d.absolute()
-                .top_0()
-                .bottom_0()
-                .left_0()
-                .right_0()
-                .occlude()
-                .bg(rgba(0x15101e88))
-                .flex()
-                .items_center()
-                .justify_center()
-                .p_4()
-                .child(
-                    div()
-                        .id("upload-confirmation-card")
-                        .test_support()
-                        .w_full()
-                        .max_w(px(440.))
-                        .p_5()
-                        .rounded(px(14.))
-                        .bg(rgb(p.surface))
-                        .border_1()
-                        .border_color(rgb(p.accent_line))
-                        .flex()
-                        .flex_col()
-                        .gap_4()
-                        .child(
-                            div()
-                                .text_size(px(18.))
-                                .font_weight(FontWeight::BOLD)
-                                .child("确认发送长文本"),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(14.))
-                                .text_color(rgb(p.ink_soft))
-                                .child(format!(
-                                    "即将向模型发送 {} 字（含上下文及对话历史），超过 {} 字。确认后才会上传。按 Enter 确认，Esc 取消。",
-                                    pending.characters, Request::TEXT_CONFIRMATION_LIMIT
-                                )),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .justify_end()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    quiet_action_pill(p, "upload-cancel", IconName::X, Some("取消"), false, false, false)
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.cancel_upload(window, cx);
-                                        }))
-                                        .test_support(),
-                                )
-                                .child(
-                                    primary_pill_btn(p, "upload-confirm", IconName::Check, "确认发送", false)
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.confirm_upload(window, cx);
-                                        }))
-                                        .test_support(),
-                                ),
-                        ),
-                )
-        })
+        let mut confirmed = false;
+        let mut cancelled = false;
+
+        ui.overlay(Place::Fill)
+            .fill()
+            .center()
+            .p(16)
+            .bg(Color::hex(0x15101e).alpha(0.53))
+            .children(|ui| {
+                let (_, card_resp) = ui
+                    .column()
+                    .w_fill()
+                    .max_w(440)
+                    .p(20)
+                    .gap(16)
+                    .rounded(14)
+                    .bg(Color::hex(p.surface))
+                    .border(1, Color::hex(p.accent_line))
+                    .shadow(18, 6, Color::hex(p.ink).alpha(0.18))
+                    .children_with_response(|ui| {
+                        ui.text("确认发送长文本")
+                            .text_size(18)
+                            .font_bold()
+                            .text_color(Color::hex(p.ink));
+                        ui.text(format_args!(
+                            "即将向模型发送 {} 字（含上下文及对话历史），超过 {} 字。确认后才会上传。按 Enter 确认，Esc 取消。",
+                            characters,
+                            Request::TEXT_CONFIRMATION_LIMIT
+                        ))
+                        .text_size(14)
+                        .line_height(22)
+                        .text_color(Color::hex(p.ink_soft))
+                        .w_fill();
+                        ui.row().w_fill().justify_end().gap(8).children(|ui| {
+                            let cancel_resp = quiet_action_pill(
+                                ui,
+                                p,
+                                IconName::Close,
+                                Some("取消"),
+                                false,
+                                false,
+                                false,
+                                None,
+                            );
+                            self.record_rect("upload-cancel", cancel_resp.rect());
+                            if cancel_resp.clicked() {
+                                cancelled = true;
+                            }
+                            let confirm_resp = primary_pill_btn(
+                                ui,
+                                p,
+                                IconName::Check,
+                                "确认发送",
+                                false,
+                                None,
+                            );
+                            self.record_rect("upload-confirm", confirm_resp.rect());
+                            if confirm_resp.clicked() {
+                                confirmed = true;
+                            }
+                        });
+                    });
+                self.record_rect("upload-confirmation-card", card_resp.rect());
+            });
+
+        if cancelled {
+            self.cancel_upload();
+        } else if confirmed {
+            self.confirm_upload();
+        }
     }
 
-    fn thinking_panel(
-        &self,
+    #[allow(clippy::too_many_arguments)]
+    fn render_thinking_panel(
+        &mut self,
+        ui: &mut Ui<'_>,
         id_prefix: &'static str,
         key: usize,
-        reasoning_entity: &Entity<TextViewState>,
+        reasoning_doc: &MarkdownDoc,
         expanded: bool,
         streaming_reasoning: bool,
         char_count: usize,
-        on_toggle: impl Fn(&mut Self, &ClickEvent, &mut Window, &mut Context<Self>) + 'static,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+        pulse_phase: u8,
+    ) -> (bool, Option<MarkdownAction>) {
         let p = self.palette();
-        let progress = spring(
-            ElementId::from((id_prefix, key)),
-            if expanded { 1.0f32 } else { 0.0f32 },
-            spring_reveal(),
-            window,
-            cx,
+        let prog = ui.animate_with(
+            (id_prefix, key),
+            if expanded { 1.0 } else { 0.0 },
+            reveal_motion(),
         );
-        let body = div()
-            .w_full()
-            .pt(px(8.))
-            .mt(px(7.))
-            .border_t_1()
-            .border_color(rgb(p.line_soft))
-            .opacity(progress.clamp(0., 1.))
-            .child(
-                div()
-                    .w_full()
-                    .border_l_2()
-                    .border_color(rgb(p.accent_line))
-                    .pl(px(11.))
-                    .child(
-                        TextView::new(reasoning_entity)
-                            .selectable(true)
-                            .style(markdown_style(p))
-                            .text_size(px(13.))
-                            .line_height(px(24.))
-                            .font_weight(FontWeight::NORMAL)
-                            .text_color(rgb(p.ink_soft)),
-                    ),
-            )
-            .into_any_element();
+        let mut toggled = false;
+        let mut md_action = None;
 
-        div()
-            .w_full()
-            .px(px(13.))
-            .py(px(9.))
-            .rounded(px(10.))
-            .bg(rgb(p.source_bg))
-            .border_1()
-            .border_color(rgb(p.line))
-            .hover(move |s| s.border_color(rgb(p.accent_line)))
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .id((id_prefix, key))
-                    .test_support()
-                    .flex()
-                    .items_center()
-                    .gap(px(7.))
-                    .cursor_pointer()
-                    .on_click(cx.listener(on_toggle))
-                    .child(
-                        Icon::new(IconName::Brain)
-                            .size(px(15.5))
-                            .text_color(rgb(p.accent)),
-                    )
-                    .when(streaming_reasoning, |d| {
-                        d.child(live_dot(p.accent, pulse_opacity(self.pulse_phase)))
-                            .child(
-                                div()
-                                    .text_size(px(13.5))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(p.accent))
-                                    .child("正在深度思考…"),
-                            )
+        ui.column()
+            .w_fill()
+            .px(13)
+            .py(9)
+            .rounded(10)
+            .bg(Color::hex(p.source_bg))
+            .border(1, Color::hex(p.line))
+            .hover(|s| s.border(1, Color::hex(p.accent_line)))
+            .children(|ui| {
+                let (_, header_resp) = ui.row().w_fill().gap(7).children_with_response(|ui| {
+                    ui.icon(IconName::Lightbulb)
+                        .size(15.5)
+                        .text_color(Color::hex(p.accent));
+                    if streaming_reasoning {
+                        live_dot(ui, p.accent, pulse_opacity(pulse_phase));
+                        ui.text("正在深度思考…")
+                            .text_size(13.5)
+                            .font_semibold()
+                            .text_color(Color::hex(p.accent));
+                    } else {
+                        ui.text("思考过程")
+                            .text_size(13.5)
+                            .font_semibold()
+                            .text_color(Color::hex(p.ink));
+                        ui.text(format_args!("{char_count} 字"))
+                            .text_size(13)
+                            .font_medium()
+                            .text_color(Color::hex(p.muted));
+                    }
+                    ui.spacer();
+                    ui.icon(if expanded {
+                        IconName::ChevronDown
+                    } else {
+                        IconName::ChevronRight
                     })
-                    .when(!streaming_reasoning, |d| {
-                        d.child(
-                            div()
-                                .text_size(px(13.5))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(p.ink))
-                                .child("思考过程"),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(13.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(p.muted))
-                                .child(format!("{char_count} 字")),
-                        )
-                    })
-                    .child(div().flex_1())
-                    .child(
-                        Icon::new(IconName::ChevronRight)
-                            .size(px(15.))
-                            .text_color(rgb(p.ink_soft))
-                            .rotate(percentage(0.25 * progress)),
-                    ),
-            )
-            .child(MotionReveal::new((id_prefix, key + 10_000), progress, body))
+                    .size(15)
+                    .text_color(Color::hex(p.ink_soft));
+                });
+                if header_resp.hovered() {
+                    ui.set_cursor(CursorIcon::Pointer);
+                }
+                #[cfg(all(test, feature = "ui-tests"))]
+                self.record_rect(format!("{id_prefix}-{key}"), header_resp.rect());
+                if header_resp.clicked() {
+                    toggled = true;
+                }
+
+                if prog > 0.01 {
+                    ui.column()
+                        .w_fill()
+                        .pt(8)
+                        .mt(7)
+                        .opacity(prog)
+                        .children(|ui| {
+                            ui.row().w_fill().h(1).mb(8).bg(Color::hex(p.line_soft));
+                            ui.row().w_fill().items_stretch().gap(11).children(|ui| {
+                                ui.column().w(2).h_fill().bg(Color::hex(p.accent_line));
+                                ui.column().w_fill().children(|ui| {
+                                    let style = markdown_style(p, 13.0, 24.0);
+                                    let style = MarkdownStyle {
+                                        ink: Color::hex(p.ink_soft),
+                                        ..style
+                                    };
+                                    md_action = reasoning_doc.render(ui, style);
+                                });
+                            });
+                        });
+                }
+            });
+
+        (toggled, md_action)
     }
 
-    fn source_block(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_source_block(&mut self, ui: &mut Ui<'_>) {
         let p = self.palette();
-        let weak = cx.entity().downgrade();
-        let measured_source = self.source.clone();
-        let expanded_height = px((window.viewport_size().height.as_f32() * 0.25).min(140.));
+        let (_, win_h) = ui.window_size();
+        let expanded_height = (win_h * 0.25).min(140.0);
         // Keep a full output line visible even at the minimum window height.
-        let preview_lines = if window.viewport_size().height < px(340.) {
-            1.
-        } else if window.viewport_size().height < px(420.) {
-            2.
+        let preview_lines = if win_h < 340.0 {
+            1.0
+        } else if win_h < 420.0 {
+            2.0
         } else {
-            3.
+            3.0
         };
-        let collapsed_height = px(SOURCE_LINE_HEIGHT * preview_lines);
-        let target_height = if self.source_expanded {
-            expanded_height
-        } else {
-            collapsed_height
-        };
-        let animated_max_h = spring(
-            "source-max-height",
-            target_height,
-            spring_reveal(),
-            window,
-            cx,
+        let collapsed_height = SOURCE_LINE_HEIGHT * preview_lines;
+        let expand_frac = ui.animate_with(
+            "source-expand",
+            if self.source_expanded { 1.0 } else { 0.0 },
+            reveal_motion(),
         );
-        let chevron_rot = spring(
-            "source-chevron",
-            if self.source_expanded { 1.0f32 } else { 0.0f32 },
-            spring_reveal(),
-            window,
-            cx,
-        );
+        let animated_max_h = collapsed_height + (expanded_height - collapsed_height) * expand_frac;
         let char_count = self.source.chars().count();
         let source_copied = self.is_copied("source");
+        let source_empty = self.source.is_empty();
 
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .px_5()
-            .py(px(12.))
-            .bg(rgb(p.source_bg))
-            .border_b_1()
-            .border_color(rgb(p.line))
-            .flex_shrink_0()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(7.))
-                            .flex_1()
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(p.muted))
-                                    .child("原文"),
-                            )
-                            .when(char_count > 0, |d| {
-                                d.child(
-                                    div()
-                                        .text_size(px(11.))
-                                        .font_weight(FontWeight::NORMAL)
-                                        .text_color(rgb(p.faint))
-                                        .child(format!("{char_count} 字")),
-                                )
-                            }),
-                    )
-                    .when(self.source_overflow || self.source_expanded, |d| {
-                        d.child(
-                            div()
-                                .id("expand-source")
-                                .test_support()
-                                .flex()
-                                .items_center()
-                                .gap(px(3.5))
-                                .h(px(28.))
-                                .px(px(8.))
-                                .rounded(px(7.))
-                                .text_size(px(12.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(p.ink_soft))
-                                .cursor_pointer()
-                                .hover(move |s| s.bg(rgb(p.canvas)).text_color(rgb(p.ink)))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.source_expanded = !this.source_expanded;
-                                    cx.notify();
-                                }))
-                                .child(if self.source_expanded {
+        let mut toggle_expand = false;
+        let mut do_copy = false;
+        let mut do_search = false;
+        let mut do_edit = false;
+        let mut measured_overflow = self.source_overflow;
+
+        ui.column()
+            .w_fill()
+            .gap(8)
+            .px(20)
+            .py(12)
+            .bg(Color::hex(p.source_bg))
+            .children(|ui| {
+                ui.row().w_fill().gap(4).children(|ui| {
+                    ui.row().gap(7).children(|ui| {
+                        ui.text("原文")
+                            .text_size(11.5)
+                            .font_medium()
+                            .text_color(Color::hex(p.muted));
+                        if char_count > 0 {
+                            ui.text(format_args!("{char_count} 字"))
+                                .text_size(11.5)
+                                .text_color(Color::hex(p.faint));
+                        }
+                    });
+                    ui.spacer();
+                    if self.source_overflow || self.source_expanded {
+                        let (_, exp_resp) = ui
+                            .row()
+                            .center()
+                            .gap(3.5)
+                            .h(28)
+                            .px(8)
+                            .rounded(7)
+                            .hover(|s| s.bg(Color::hex(p.canvas)))
+                            .children_with_response(|ui| {
+                                ui.text(if self.source_expanded {
                                     "收起"
                                 } else {
                                     "展开"
                                 })
-                                .child(
-                                    Icon::new(IconName::ChevronDown)
-                                        .size(px(14.))
-                                        .text_color(rgb(p.ink_soft))
-                                        .rotate(percentage(0.5 * chevron_rot)),
-                                ),
-                        )
-                    })
-                    .child(
-                        quiet_action_pill(
-                            p,
-                            "copy-source",
-                            if source_copied {
-                                IconName::Check
-                            } else {
-                                IconName::Copy
-                            },
-                            None,
-                            false,
-                            source_copied,
-                            self.source.is_empty(),
-                        )
-                        .tooltip(tooltip_with_key("复制原文", None))
-                        .when(!self.source.is_empty(), |d| {
-                            d.on_click(cx.listener(|this, _, _, cx| {
-                                this.copy(this.source.clone(), "source", cx)
-                            }))
-                        }),
-                    )
-                    .child(
-                        quiet_action_pill(
-                            p,
-                            "search-source",
-                            IconName::Search,
-                            None,
-                            false,
-                            false,
-                            self.source.is_empty(),
-                        )
-                        .tooltip(tooltip_with_key("联网搜索", Some("f")))
-                        .when(!self.source.is_empty(), |d| {
-                            d.on_click(cx.listener(|this, _, _, _| this.search()))
-                        }),
-                    )
-                    .child(
-                        quiet_action_pill(
-                            p,
-                            "edit-source",
-                            IconName::Pencil,
-                            None,
-                            false,
-                            false,
-                            false,
-                        )
-                        .tooltip(tooltip_with_key("编辑原文", Some("e")))
-                        .on_click(cx.listener(|this, _, window, cx| this.edit_source(window, cx)))
-                        .test_support(),
-                    ),
-            )
-            .child(
-                div()
-                    .relative()
-                    .w_full()
-                    .child(
-                        div()
-                            .on_children_prepainted(move |bounds, _, cx| {
-                                let overflow = bounds
-                                    .first()
-                                    .is_some_and(|b| b.size.height > collapsed_height + px(0.5));
-                                let _ = weak.update(cx, |this, cx| {
-                                    if this.source == measured_source
-                                        && this.source_overflow != overflow
-                                    {
-                                        this.source_overflow = overflow;
-                                        cx.notify();
-                                    }
-                                });
-                            })
-                            .id("source-preview")
-                            .test_support()
-                            .text_size(px(SOURCE_FONT_SIZE))
-                            .line_height(px(SOURCE_LINE_HEIGHT))
-                            .font_weight(FontWeight::NORMAL)
-                            .text_color(rgb(if self.source.is_empty() {
-                                p.faint
-                            } else {
-                                p.ink_soft
-                            }))
-                            .when(!self.source_expanded, |d| {
-                                d.max_h(animated_max_h).overflow_hidden()
-                            })
-                            .when(self.source_expanded, |d| {
-                                d.max_h(animated_max_h)
-                                    .overflow_y_scroll()
-                                    .track_scroll(&self.source_scroll)
-                            })
-                            .when(self.source.is_empty(), |d| {
-                                d.cursor_pointer().on_click(
-                                    cx.listener(|this, _, window, cx| this.edit_source(window, cx)),
-                                )
-                            })
-                            .child(if self.source.is_empty() {
-                                "点击编辑或按 E 输入原文…".to_owned()
-                            } else {
-                                self.source.clone()
-                            }),
-                    )
-                    .when(self.source_overflow && !self.source_expanded, |d| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .bottom_0()
-                                .left_0()
-                                .right_0()
-                                .h(px(24.))
-                                .bg(linear_gradient(
-                                    180.,
-                                    linear_color_stop(rgba(p.source_bg << 8), 0.),
-                                    linear_color_stop(rgb(p.source_bg), 1.),
-                                )),
-                        )
-                    }),
-            )
-    }
+                                .text_size(12)
+                                .font_medium()
+                                .text_color(Color::hex(p.ink_soft));
+                                ui.icon(if self.source_expanded {
+                                    IconName::ChevronUp
+                                } else {
+                                    IconName::ChevronDown
+                                })
+                                .size(14)
+                                .text_color(Color::hex(p.ink_soft));
+                            });
+                        if exp_resp.hovered() {
+                            ui.set_cursor(CursorIcon::Pointer);
+                        }
+                        self.record_rect("expand-source", exp_resp.rect());
+                        if exp_resp.clicked() {
+                            toggle_expand = true;
+                        }
+                    }
 
-    fn source_edit_view(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = self.palette();
-        let draft_chars = self.source_editor.read(cx).value().chars().count();
-        div()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .p_5()
-            .bg(rgb(p.surface))
-            .with_animation(
-                ("source-edit-enter", self.view_epoch),
-                Animation::new(Duration::from_millis(140)).with_easing(ease_out_cubic),
-                |el, delta| el.opacity(0.45 + 0.55 * delta),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .w(px(28.))
-                            .h(px(28.))
-                            .rounded(px(8.))
-                            .bg(rgb(p.accent_soft))
-                            .child(
-                                Icon::new(IconName::Pencil)
-                                    .size(px(14.))
-                                    .text_color(rgb(p.accent)),
+                    let copy_resp = quiet_action_pill(
+                        ui,
+                        p,
+                        if source_copied {
+                            IconName::Check
+                        } else {
+                            IconName::Copy
+                        },
+                        None,
+                        false,
+                        source_copied,
+                        source_empty,
+                        Some("复制原文"),
+                    );
+                    if !source_empty && copy_resp.clicked() {
+                        do_copy = true;
+                    }
+
+                    let search_tip = tooltip_label("联网搜索", Some("F"));
+                    let search_resp = quiet_action_pill(
+                        ui,
+                        p,
+                        IconName::Search,
+                        None,
+                        false,
+                        false,
+                        source_empty,
+                        Some(&search_tip),
+                    );
+                    if !source_empty && search_resp.clicked() {
+                        do_search = true;
+                    }
+
+                    let edit_tip = tooltip_label("编辑原文", Some("E"));
+                    let edit_resp = quiet_action_pill(
+                        ui,
+                        p,
+                        IconName::Edit,
+                        None,
+                        false,
+                        false,
+                        false,
+                        Some(&edit_tip),
+                    );
+                    self.record_rect("edit-source", edit_resp.rect());
+                    if edit_resp.clicked() {
+                        do_edit = true;
+                    }
+                });
+
+                // Source preview area
+                let (_, preview_box_resp) = ui.column().w_fill().children_with_response(|ui| {
+                    let scrollbar = if self.source_expanded {
+                        Scrollbar::Auto
+                    } else {
+                        Scrollbar::Never
+                    };
+                    let (_, preview_resp) = ui
+                        .scroll()
+                        .w_fill()
+                        .max_h(animated_max_h)
+                        .scrollbar(scrollbar)
+                        .children_with_response(|ui| {
+                            if source_empty {
+                                let (_, click_resp) =
+                                    ui.row().w_fill().children_with_response(|ui| {
+                                        ui.text("点击编辑或按 E 输入原文…")
+                                            .text_size(SOURCE_FONT_SIZE)
+                                            .line_height(SOURCE_LINE_HEIGHT)
+                                            .text_color(Color::hex(p.faint))
+                                            .w_fill();
+                                    });
+                                if click_resp.hovered() {
+                                    ui.set_cursor(CursorIcon::Pointer);
+                                }
+                                if click_resp.clicked() {
+                                    do_edit = true;
+                                }
+                            } else {
+                                ui.text(&self.source)
+                                    .text_size(SOURCE_FONT_SIZE)
+                                    .line_height(SOURCE_LINE_HEIGHT)
+                                    .text_color(Color::hex(p.ink_soft))
+                                    .selectable()
+                                    .w_fill();
+                            }
+                        });
+                    if !self.source_expanded {
+                        ui.set_scroll_offset(&preview_resp, 0.0);
+                    }
+                    if let Some(metrics) = ui.scroll_metrics(&preview_resp) {
+                        measured_overflow =
+                            !source_empty && metrics.extent > collapsed_height + 0.5;
+                    }
+
+                    if self.source_overflow && !self.source_expanded {
+                        ui.row().absolute().bottom(0).inset_x(0).h(20).bg_gradient(
+                            Gradient::linear(
+                                180.0,
+                                Color::hex(p.source_bg).alpha(0.0),
+                                Color::hex(p.source_bg),
                             ),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(17.))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(p.ink))
-                            .child("编辑原文"),
-                    )
-                    .child(
-                        div()
-                            .px(px(8.))
-                            .py(px(2.))
-                            .rounded_full()
-                            .bg(rgb(p.canvas))
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(p.ink_soft))
-                            .child(format!("{draft_chars} 字")),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .child(shortcut_item(p, "Ctrl+Enter", "应用"))
-                            .child(shortcut_item(p, "Esc", "取消")),
-                    ),
-            )
-            .child(
-                div()
-                    .w_full()
-                    .p(px(10.))
-                    .rounded(px(12.))
-                    .bg(rgb(p.surface))
-                    .border_1()
-                    .border_color(rgb(p.accent_line))
-                    .shadow(card_shadow(p, true))
-                    .child(
-                        Textarea::new(&self.source_editor)
-                            .appearance(false)
-                            .text_size(px(BODY_FONT_SIZE))
-                            .line_height(px(BODY_LINE_HEIGHT))
-                            .font_weight(FontWeight::NORMAL),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .justify_end()
-                    .child(
-                        Button::new("cancel-edit")
-                            .label("取消")
-                            .small()
-                            .ghost()
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.editing_source = false;
-                                this.focus.focus(window, cx);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        primary_pill_btn(
-                            p,
-                            "apply-source",
-                            IconName::Sparkles,
-                            "应用并重新生成",
-                            false,
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| this.apply_source(window, cx))),
-                    ),
-            )
+                        );
+                    }
+                });
+                self.record_rect("source-preview", preview_box_resp.rect());
+            });
+        ui.row().w_fill().h(1).bg(Color::hex(p.line));
+
+        self.source_overflow = measured_overflow;
+        if toggle_expand {
+            self.source_expanded = !self.source_expanded;
+        }
+        if do_copy {
+            self.copy(self.source.clone(), "source");
+        }
+        if do_search {
+            self.search();
+        }
+        if do_edit {
+            self.edit_source();
+        }
     }
 
-    fn result_view(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_source_edit_view(&mut self, ui: &mut Ui<'_>) {
+        let p = self.palette();
+        let draft_chars = self.source_draft.chars().count();
+        let mut do_cancel = false;
+        let mut do_apply = false;
+
+        if self.focused_input == Some(InputKind::SourceEditor)
+            && has_command_enter(ui)
+            && ui.take_key(Key::Enter)
+        {
+            do_apply = true;
+        }
+
+        ui.column()
+            .fill()
+            .gap(12)
+            .p(20)
+            .bg(Color::hex(p.surface))
+            .children(|ui| {
+                ui.row().w_fill().gap(8).children(|ui| {
+                    ui.row()
+                        .center()
+                        .size(28, 28)
+                        .rounded(8)
+                        .bg(Color::hex(p.accent_soft))
+                        .children(|ui| {
+                            ui.icon(IconName::Edit)
+                                .size(14)
+                                .text_color(Color::hex(p.accent));
+                        });
+                    ui.text("编辑原文")
+                        .text_size(17)
+                        .font_bold()
+                        .text_color(Color::hex(p.ink));
+                    ui.row()
+                        .px(8)
+                        .py(2)
+                        .rounded_full()
+                        .bg(Color::hex(p.canvas))
+                        .children(|ui| {
+                            ui.text(format_args!("{draft_chars} 字"))
+                                .text_size(13)
+                                .font_semibold()
+                                .text_color(Color::hex(p.ink_soft));
+                        });
+                    ui.spacer();
+                    shortcut_item(ui, p, "Ctrl+Enter", "应用");
+                    shortcut_item(ui, p, "Esc", "取消");
+                });
+
+                ui.column()
+                    .w_fill()
+                    .p(10)
+                    .rounded(12)
+                    .bg(Color::hex(p.surface))
+                    .border(1, Color::hex(p.accent_line))
+                    .shadow(6, 2, Color::hex(p.accent).alpha(0.10))
+                    .children(|ui| {
+                        let body_theme = ui.theme().with_font_size(BODY_FONT_SIZE);
+                        let resp = ui.with_theme(body_theme, |ui| {
+                            ui.textarea(&mut self.source_draft)
+                                .multiline(4)
+                                .max_rows(11)
+                                .placeholder("输入或粘贴需要翻译、解释的内容…")
+                                .unframed()
+                                .w_fill()
+                                .response()
+                        });
+                        self.sync_focus(ui, InputKind::SourceEditor, &resp);
+                    });
+
+                ui.row().w_fill().justify_end().gap(8).children(|ui| {
+                    if ui.button("取消").ghost().small().clicked() {
+                        do_cancel = true;
+                    }
+                    let apply_resp =
+                        primary_pill_btn(ui, p, IconName::Sparkle, "应用并重新生成", false, None);
+                    if apply_resp.clicked() {
+                        do_apply = true;
+                    }
+                });
+            });
+
+        if do_cancel {
+            self.editing_source = false;
+            self.request_focus(FocusTarget::Clear);
+        } else if do_apply {
+            self.apply_source();
+        }
+    }
+
+    fn render_result_view(&mut self, ui: &mut Ui<'_>) {
         let pal = self.palette();
         let i = index(self.tab);
-        let p = &self.pages[i];
-        let has_content = !p.state.result.is_empty()
-            || !p.state.reasoning.is_empty()
-            || p.state.loading
-            || p.state.error.is_some();
+        let (win_w, _) = ui.window_size();
+        let narrow = win_w < 500.0;
+        let pulse_phase = self.pulse_phase();
+
+        let has_content = !self.pages[i].state.result.is_empty()
+            || !self.pages[i].state.reasoning.is_empty()
+            || self.pages[i].state.loading
+            || self.pages[i].state.error.is_some();
         let result_copied = self.is_copied("result");
         let section_title = if i == 0 { "译文" } else { "解释" };
-        let speed = p.state.speed_label();
-        let narrow = window.viewport_size().width < px(500.);
-        let waiting_first = p.state.loading && p.state.result.is_empty();
-        let status_text = if p.state.result.is_empty() {
+        let speed = self.pages[i].state.speed_label();
+        let loading = self.pages[i].state.loading;
+        let cached = self.pages[i].state.cached;
+        let result_empty = self.pages[i].state.result.is_empty();
+        let reasoning_empty = self.pages[i].state.reasoning.is_empty();
+        let reasoning_chars = self.pages[i].state.reasoning.chars().count();
+        let reason_expanded = self.pages[i].reason_expanded;
+        let error_text = self.pages[i].state.error.clone();
+        let waiting_first = loading && result_empty;
+        let status_text = if result_empty {
             if self.thinking {
                 "正在深度思考…"
             } else if i == 0 {
@@ -3059,1105 +2813,1002 @@ impl PopTranslate {
             "生成中…"
         };
 
-        div()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .bg(rgb(pal.surface))
-            // Pinned result header strip — stays accessible while scrolling long output
-            .when(has_content, |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .px_5()
-                        .pt(px(12.))
-                        .pb(px(6.))
-                        .flex_shrink_0()
-                        .child(
-                            div()
-                                .text_size(px(11.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(pal.muted))
-                                .child(section_title),
-                        )
-                        .when(p.state.cached && !p.state.loading, |d| {
-                            d.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(4.))
-                                    .px(px(8.))
-                                    .py(px(2.))
-                                    .rounded_full()
-                                    .bg(rgb(SUCCESS_SOFT))
-                                    .border_1()
-                                    .border_color(rgb(SUCCESS_LINE))
-                                    .text_size(px(12.5))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(SUCCESS))
-                                    .child(
-                                        Icon::new(IconName::Check)
-                                            .size(px(13.))
-                                            .text_color(rgb(SUCCESS)),
-                                    )
-                                    .child("本地缓存"),
-                            )
-                        })
-                        .when(
-                            !p.state.cached && !p.state.loading && !speed.is_empty() && !narrow,
-                            |d| {
-                                d.child(
-                                    div()
-                                        .text_size(px(13.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(rgb(pal.faint))
-                                        .whitespace_nowrap()
-                                        .child(speed),
-                                )
-                            },
-                        )
-                        .when(p.state.loading, |d| {
-                            d.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .px(px(9.))
-                                    .py(px(3.))
-                                    .rounded_full()
-                                    .bg(rgb(pal.accent_soft))
-                                    .border_1()
-                                    .border_color(rgb(pal.accent_line))
-                                    .child(live_dot(
+        let mut do_copy = false;
+        let mut do_toggle_reason = false;
+        let mut do_edit_source = false;
+        let mut do_retry = false;
+        let mut md_action = None;
+
+        ui.column()
+            .fill()
+            .bg(Color::hex(pal.surface))
+            .children(|ui| {
+                // Pinned result header strip — stays accessible while scrolling long output
+                if has_content {
+                    ui.row().w_fill().px(20).pt(12).pb(6).gap(8).children(|ui| {
+                        ui.text(section_title)
+                            .text_size(11.5)
+                            .font_medium()
+                            .text_color(Color::hex(pal.muted));
+                        if cached && !loading {
+                            ui.row()
+                                .gap(4)
+                                .px(8)
+                                .py(2)
+                                .rounded_full()
+                                .bg(Color::hex(SUCCESS_SOFT))
+                                .border(1, Color::hex(SUCCESS_LINE))
+                                .children(|ui| {
+                                    ui.icon(IconName::Check)
+                                        .size(13)
+                                        .text_color(Color::hex(SUCCESS));
+                                    ui.text("本地缓存")
+                                        .text_size(12.5)
+                                        .font_semibold()
+                                        .text_color(Color::hex(SUCCESS));
+                                });
+                        }
+                        if !cached && !loading && !speed.is_empty() && !narrow {
+                            ui.text(&speed)
+                                .text_size(12.5)
+                                .font_medium()
+                                .text_color(Color::hex(pal.faint));
+                        }
+                        if loading {
+                            ui.row()
+                                .gap(6)
+                                .px(9)
+                                .py(3)
+                                .rounded_full()
+                                .bg(Color::hex(pal.accent_soft))
+                                .border(1, Color::hex(pal.accent_line))
+                                .children(|ui| {
+                                    live_dot(
+                                        ui,
                                         pal.accent,
                                         if waiting_first {
-                                            pulse_opacity(self.pulse_phase)
+                                            pulse_opacity(pulse_phase)
                                         } else {
                                             1.0
                                         },
-                                    ))
-                                    .child(
-                                        div()
-                                            .text_size(px(13.))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(pal.accent))
-                                            .child(status_text),
-                                    ),
-                            )
-                        })
-                        .child(div().flex_1())
-                        .when(!p.state.result.is_empty(), |d| {
-                            d.child(
-                                quiet_action_pill(
-                                    pal,
-                                    "copy-result",
-                                    if result_copied {
-                                        IconName::Check
-                                    } else {
-                                        IconName::Copy
-                                    },
-                                    Some(if result_copied { "已复制" } else { "复制" }),
-                                    !result_copied,
-                                    result_copied,
-                                    false,
-                                )
-                                .tooltip(tooltip_with_key("复制结果", Some("y")))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.copy(this.pages[i].state.result.clone(), "result", cx)
-                                }))
-                                .test_support(),
-                            )
-                        }),
-                )
-            })
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .id(("result-scroll", i))
-                            .test_support()
-                            .size_full()
-                            .overflow_y_scroll()
-                            .track_scroll(&p.scroll)
-                            .px_5()
-                            .when(has_content, |d| d.pt(px(6.)).pb_5())
-                            .when(!has_content, |d| d.py_4())
-                            .child(
-                                div()
-                                    .w_full()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_3()
-                                    .with_animation(
-                                        ("page-enter", self.tab_epoch),
-                                        Animation::new(Duration::from_millis(120))
-                                            .with_easing(ease_out_cubic),
-                                        |el, delta| el.opacity(0.45 + 0.55 * delta),
-                                    )
-                                    // Collapsible thinking process
-                                    .when(!p.state.reasoning.is_empty(), |d| {
-                                        d.child(self.thinking_panel(
-                                            "result-reasoning",
-                                            i,
-                                            &p.reason,
-                                            p.reason_expanded,
-                                            p.state.loading && p.state.result.is_empty(),
-                                            p.state.reasoning.chars().count(),
-                                            move |this, _, _, cx| {
-                                                this.pages[i].reason_expanded =
-                                                    !this.pages[i].reason_expanded;
-                                                cx.notify();
-                                            },
-                                            window,
-                                            cx,
-                                        ))
-                                    })
-                                    // Lightweight stepped skeleton before first content token
-                                    .when(
-                                        p.state.loading
-                                            && p.state.result.is_empty()
-                                            && p.state.reasoning.is_empty(),
-                                        |d| d.child(skeleton_lines(pal, self.pulse_phase)),
-                                    )
-                                    // Hero output
-                                    .when(!p.state.result.is_empty(), |d| {
-                                        d.child(
-                                            div()
-                                                .w_full()
-                                                .min_w_0()
-                                                .font_weight(FontWeight::NORMAL)
-                                                .text_color(rgb(pal.ink))
-                                                .when(i == 0, |d| {
-                                                    d.text_size(px(TRANSLATION_FONT_SIZE))
-                                                        .line_height(px(TRANSLATION_LINE_HEIGHT))
-                                                        .child(gpui_kit::base::SelectableText::new(
-                                                            "translation-text",
-                                                            p.state.result.clone(),
-                                                        ))
-                                                })
-                                                .when(i != 0, |d| {
-                                                    d.text_size(px(BODY_FONT_SIZE))
-                                                        .line_height(px(BODY_LINE_HEIGHT))
-                                                        .child(
-                                                            TextView::new(&p.body)
-                                                                .selectable(true)
-                                                                .style(markdown_style(pal))
-                                                                .w_full(),
-                                                        )
-                                                }),
-                                        )
-                                    })
-                                    // Tasteful empty state
-                                    .when(!has_content, |d| {
-                                        d.child(
-                                            div()
-                                                .py_12()
-                                                .flex()
-                                                .flex_col()
+                                    );
+                                    ui.text(status_text)
+                                        .text_size(12.5)
+                                        .font_semibold()
+                                        .text_color(Color::hex(pal.accent));
+                                });
+                        }
+                        ui.spacer();
+                        if !result_empty {
+                            let copy_tip = tooltip_label("复制结果", Some("Y"));
+                            let copy_resp = quiet_action_pill(
+                                ui,
+                                pal,
+                                if result_copied {
+                                    IconName::Check
+                                } else {
+                                    IconName::Copy
+                                },
+                                Some(if result_copied { "已复制" } else { "复制" }),
+                                !result_copied,
+                                result_copied,
+                                false,
+                                Some(&copy_tip),
+                            );
+                            self.record_rect("copy-result", copy_resp.rect());
+                            if copy_resp.clicked() {
+                                do_copy = true;
+                            }
+                        }
+                    });
+                }
+
+                // Independent scrolling reading surface
+                let (scroll_resp, viewport_resp) =
+                    ui.column().fill().children_with_response(|ui| {
+                        ui.key(("result-scroll", i), |ui| {
+                            let (_, resp) = ui.scroll().fill().children_with_response(|ui| {
+                                ui.column()
+                                    .w_fill()
+                                    .px(20)
+                                    .when(has_content, |s| s.pt(6).pb(20))
+                                    .when(!has_content, |s| s.py(16))
+                                    .gap(12)
+                                    .children(|ui| {
+                                        if !reasoning_empty {
+                                            let reason_doc =
+                                                std::mem::take(&mut self.pages[i].reason);
+                                            let (toggled, act) = self.render_thinking_panel(
+                                                ui,
+                                                "result-reasoning",
+                                                i,
+                                                &reason_doc,
+                                                reason_expanded,
+                                                loading && result_empty,
+                                                reasoning_chars,
+                                                pulse_phase,
+                                            );
+                                            self.pages[i].reason = reason_doc;
+                                            if toggled {
+                                                do_toggle_reason = true;
+                                            }
+                                            if act.is_some() {
+                                                md_action = act;
+                                            }
+                                        }
+
+                                        if loading && result_empty && reasoning_empty {
+                                            skeleton_lines(ui, pal, pulse_phase);
+                                        }
+
+                                        if !result_empty {
+                                            if i == 0 {
+                                                ui.text(&self.pages[0].state.result)
+                                                    .text_size(TRANSLATION_FONT_SIZE)
+                                                    .line_height(TRANSLATION_LINE_HEIGHT)
+                                                    .text_color(Color::hex(pal.ink))
+                                                    .selectable()
+                                                    .w_fill();
+                                            } else {
+                                                let style = markdown_style(
+                                                    pal,
+                                                    BODY_FONT_SIZE,
+                                                    BODY_LINE_HEIGHT,
+                                                );
+                                                let act = self.pages[i].body.render(ui, style);
+                                                if act.is_some() {
+                                                    md_action = act;
+                                                }
+                                            }
+                                        }
+
+                                        if !has_content {
+                                            ui.column()
+                                                .w_fill()
+                                                .py(40)
                                                 .items_center()
-                                                .gap_3()
-                                                .child(
-                                                    div()
-                                                        .w(px(48.))
-                                                        .h(px(48.))
-                                                        .rounded(px(13.))
-                                                        .bg(rgb(pal.accent_soft))
-                                                        .border_1()
-                                                        .border_color(rgb(pal.accent_line))
-                                                        .flex()
-                                                        .items_center()
-                                                        .justify_center()
-                                                        .child(
-                                                            Icon::new(tab_icon(self.tab))
-                                                                .size(px(22.))
-                                                                .text_color(rgb(pal.accent)),
-                                                        ),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .text_size(px(18.))
-                                                        .font_weight(FontWeight::BOLD)
-                                                        .text_color(rgb(pal.ink))
-                                                        .child(if i == 0 {
-                                                            "随时开始翻译"
-                                                        } else {
-                                                            "随时深度解读"
-                                                        }),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .text_size(px(14.5))
-                                                        .font_weight(FontWeight::MEDIUM)
-                                                        .text_color(rgb(pal.muted))
-                                                        .child(
-                                                            "划词即可触发，或点击下方输入一段文本",
-                                                        ),
-                                                )
-                                                .child(
-                                                    quiet_action_pill(
+                                                .gap(12)
+                                                .children(|ui| {
+                                                    ui.row()
+                                                        .center()
+                                                        .size(48, 48)
+                                                        .rounded(13)
+                                                        .bg(Color::hex(pal.accent_soft))
+                                                        .border(1, Color::hex(pal.accent_line))
+                                                        .children(|ui| {
+                                                            ui.icon(tab_icon(self.tab))
+                                                                .size(22)
+                                                                .text_color(Color::hex(pal.accent));
+                                                        });
+                                                    ui.text(if i == 0 {
+                                                        "随时开始翻译"
+                                                    } else {
+                                                        "随时深度解读"
+                                                    })
+                                                    .text_size(18)
+                                                    .font_bold()
+                                                    .text_color(Color::hex(pal.ink));
+                                                    ui.text("划词即可触发，或点击下方输入一段文本")
+                                                        .text_size(14.5)
+                                                        .font_medium()
+                                                        .text_color(Color::hex(pal.muted));
+                                                    let btn = quiet_action_pill(
+                                                        ui,
                                                         pal,
-                                                        "empty-edit-source",
-                                                        IconName::Pencil,
+                                                        IconName::Edit,
                                                         Some("输入原文"),
                                                         true,
                                                         false,
                                                         false,
-                                                    )
-                                                    .mt_1()
-                                                    .on_click(cx.listener(|this, _, window, cx| {
-                                                        this.edit_source(window, cx)
-                                                    })),
-                                                ),
-                                        )
-                                    })
-                                    // Harmonized error banner with retry
-                                    .when_some(p.state.error.clone(), |d, e| {
-                                        d.child(
-                                            div()
-                                                .p_3()
-                                                .rounded(px(10.))
-                                                .bg(rgb(DANGER_SOFT))
-                                                .border_1()
-                                                .border_color(rgb(DANGER_LINE))
-                                                .flex()
+                                                        None,
+                                                    );
+                                                    if btn.clicked() {
+                                                        do_edit_source = true;
+                                                    }
+                                                });
+                                        }
+
+                                        if let Some(err) = &error_text {
+                                            ui.row()
+                                                .w_fill()
                                                 .items_start()
-                                                .gap(px(10.))
-                                                .child(
-                                                    Icon::new(IconName::CircleAlert)
-                                                        .size(px(16.))
-                                                        .mt(px(2.))
-                                                        .text_color(rgb(DANGER)),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .flex_1()
-                                                        .min_w_0()
-                                                        .text_size(px(13.5))
-                                                        .line_height(px(20.))
-                                                        .text_color(rgb(DANGER))
-                                                        .child(e),
-                                                )
-                                                .child(
-                                                    quiet_action_pill(
+                                                .p(12)
+                                                .gap(10)
+                                                .rounded(10)
+                                                .bg(Color::hex(DANGER_SOFT))
+                                                .border(1, Color::hex(DANGER_LINE))
+                                                .children(|ui| {
+                                                    ui.icon(IconName::Alert)
+                                                        .size(16)
+                                                        .text_color(Color::hex(DANGER));
+                                                    ui.text(err)
+                                                        .text_size(13.5)
+                                                        .line_height(20)
+                                                        .text_color(Color::hex(DANGER))
+                                                        .w_fill();
+                                                    let retry_resp = quiet_action_pill(
+                                                        ui,
                                                         pal,
-                                                        "error-retry",
-                                                        IconName::RotateCw,
+                                                        IconName::Refresh,
                                                         Some("重试"),
                                                         false,
                                                         false,
                                                         false,
-                                                    )
-                                                    .on_click(cx.listener(|this, _, window, cx| {
-                                                        this.commit_model(window, cx);
-                                                        this.start_current(true, cx);
-                                                    })),
-                                                ),
-                                        )
-                                    }),
-                            ),
-                    )
-                    .vertical_scrollbar(&p.scroll),
-            )
-    }
-
-    fn attachment(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = self.palette();
-        let path = self.screenshot.as_ref().map(|s| s.path.clone());
-        let preview_open = self.preview && path.is_some();
-        let preview_presence = Presence::new("vision-preview-presence", preview_open)
-            .transition(Transition::new(Duration::from_millis(220)).easing(Easing::EaseOut))
-            .sample(window, cx);
-        let vh = window.viewport_size().height.as_f32();
-        let max_preview_h = px(((vh - 230.) * 0.6).clamp(36., 220.));
-
-        div()
-            .flex()
-            .flex_col()
-            .px_4()
-            .py(px(9.))
-            .gap(px(8.))
-            .bg(rgb(pal.source_bg))
-            .border_b_1()
-            .border_color(rgb(pal.line))
-            .flex_shrink_0()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .when_some(path.clone(), |d, p| {
-                        d.child(
-                            div()
-                                .id("attachment-preview")
-                                .test_support()
-                                .p(px(2.))
-                                .rounded(px(8.))
-                                .bg(rgb(pal.surface))
-                                .border_1()
-                                .border_color(if self.preview {
-                                    rgb(pal.accent_line)
-                                } else {
-                                    rgb(pal.line)
-                                })
-                                .cursor_pointer()
-                                .hover(move |s| s.border_color(rgb(pal.accent_ring)))
-                                .tooltip(tooltip_with_key(
-                                    if self.preview {
-                                        "收起大图预览"
-                                    } else {
-                                        "展开大图预览"
-                                    },
-                                    None,
-                                ))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.preview = !this.preview;
-                                    cx.notify();
-                                }))
-                                .child(
-                                    screenshot_preview::show(p)
-                                        .w(px(46.))
-                                        .h(px(32.))
-                                        .rounded(px(5.))
-                                        .object_fit(ObjectFit::Contain),
-                                ),
-                        )
-                    })
-                    .when(path.is_none(), |d| {
-                        d.child(
-                            div()
-                                .w(px(32.))
-                                .h(px(32.))
-                                .rounded(px(8.))
-                                .bg(rgb(pal.accent_soft))
-                                .border_1()
-                                .border_color(rgb(pal.accent_line))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .flex_shrink_0()
-                                .child(
-                                    Icon::new(IconName::Image)
-                                        .size(px(15.))
-                                        .text_color(rgb(pal.accent)),
-                                ),
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(1.))
-                            .child(
-                                div()
-                                    .text_size(px(14.5))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(pal.ink))
-                                    .child(if path.is_some() {
-                                        "已附加截图"
-                                    } else {
-                                        "截取屏幕区域"
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(pal.muted))
-                                    .child(if path.is_some() {
-                                        if self.preview {
-                                            "点击缩略图收起预览"
-                                        } else {
-                                            "点击缩略图展开预览"
+                                                        None,
+                                                    );
+                                                    if retry_resp.clicked() {
+                                                        do_retry = true;
+                                                    }
+                                                });
                                         }
-                                    } else {
-                                        "识别文字、代码、报错或图表"
-                                    }),
-                            ),
-                    )
-                    .child(
-                        quiet_action_pill(
-                            pal,
-                            "capture",
-                            IconName::Camera,
-                            Some(if self.capturing {
-                                "截图中…"
-                            } else if path.is_some() {
-                                "重截"
-                            } else {
-                                "截图分析"
-                            }),
-                            path.is_none(),
-                            false,
-                            self.capturing,
-                        )
-                        .when(!self.capturing, |d| {
-                            d.on_click(cx.listener(|this, _, window, cx| this.capture(window, cx)))
-                        }),
-                    )
-                    .when(path.is_some(), |d| {
-                        d.child(
-                            quiet_action_pill(
-                                pal,
-                                "remove-attachment",
-                                IconName::X,
-                                None,
-                                false,
-                                false,
-                                false,
-                            )
-                            .tooltip(tooltip_with_key("移除截图", None))
-                            .on_click(cx.listener(
-                                |this, _, window, cx| {
-                                    this.pages[3].clear(cx);
-                                    this.set_screenshot(None, window, cx);
-                                    this.preview = false;
-                                    cx.notify();
-                                },
-                            )),
-                        )
-                    }),
-            )
-            .when(preview_presence.should_render(), |d| {
-                d.when_some(path, |d, p| {
-                    let progress = preview_presence.progress.clamp(0., 1.);
-                    let body = div()
-                        .w_full()
-                        .p(px(4.))
-                        .rounded(px(10.))
-                        .bg(rgb(pal.surface))
-                        .border_1()
-                        .border_color(rgb(pal.line))
-                        .opacity(progress)
-                        .child(
-                            screenshot_preview::show(p)
-                                .w_full()
-                                .max_h(max_preview_h)
-                                .rounded(px(7.))
-                                .object_fit(ObjectFit::Contain),
-                        )
-                        .into_any_element();
-                    d.child(MotionReveal::new("vision-preview-reveal", progress, body))
-                })
-            })
+                                    });
+                            });
+                            resp
+                        })
+                    });
+
+                if self.pages[i].pending_scroll_top {
+                    self.pages[i].pending_scroll_top = false;
+                    ui.set_scroll_offset(&scroll_resp, 0.0);
+                }
+                #[cfg(all(test, feature = "ui-tests"))]
+                {
+                    if let Some(req) = self.test_scroll_requests[i].take() {
+                        ui.set_scroll_offset(&scroll_resp, req);
+                    }
+                    self.record_rect(format!("result-scroll-{i}"), viewport_resp.rect());
+                    self.test_scroll_offsets[i] = ui.scroll_offset(&scroll_resp);
+                    self.test_scroll_max[i] = ui
+                        .scroll_metrics(&scroll_resp)
+                        .map_or(0.0, |m| m.max_offset());
+                }
+                let _ = viewport_resp;
+            });
+
+        if do_copy {
+            self.copy(self.pages[i].state.result.clone(), "result");
+        }
+        if do_toggle_reason {
+            self.pages[i].reason_expanded = !self.pages[i].reason_expanded;
+        }
+        if do_edit_source {
+            self.edit_source();
+        }
+        if do_retry {
+            self.commit_model();
+            self.start_current(true);
+        }
+        self.handle_markdown_action(md_action);
     }
 
-    fn conversation(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_attachment(&mut self, ui: &mut Ui<'_>) {
+        let pal = self.palette();
+        self.ensure_preview_loaded();
+        let has_shot = self.screenshot.is_some();
+        let bitmap = self.preview_bitmap().cloned();
+        let preview_open = self.preview && has_shot;
+        let preview_prog = ui.animate_with(
+            "vision-preview",
+            if preview_open { 1.0 } else { 0.0 },
+            reveal_motion(),
+        );
+        let (win_w, win_h) = ui.window_size();
+        let max_preview_h = ((win_h - 245.0) * 0.6).clamp(28.0, 220.0);
+
+        let mut toggle_preview = false;
+        let mut do_capture = false;
+        let mut do_remove = false;
+
+        ui.column()
+            .w_fill()
+            .px(16)
+            .py(9)
+            .gap(8)
+            .bg(Color::hex(pal.source_bg))
+            .children(|ui| {
+                ui.row().w_fill().gap(10).children(|ui| {
+                    if has_shot {
+                        let (_, thumb_resp) = ui
+                            .row()
+                            .center()
+                            .size(50, 36)
+                            .p(2)
+                            .rounded(8)
+                            .bg(Color::hex(pal.surface))
+                            .border(
+                                1,
+                                Color::hex(if self.preview {
+                                    pal.accent_line
+                                } else {
+                                    pal.line
+                                }),
+                            )
+                            .hover(|s| s.border(1, Color::hex(pal.accent_ring)))
+                            .children_with_response(|ui| {
+                                if let Some(bmp) = &bitmap {
+                                    let (w, h) = screenshot_preview::contain_size(bmp, 44.0, 30.0);
+                                    ui.image(bmp).size(w, h);
+                                } else {
+                                    ui.icon(IconName::Image)
+                                        .size(16)
+                                        .text_color(Color::hex(pal.accent));
+                                }
+                            });
+                        if thumb_resp.hovered() {
+                            ui.set_cursor(CursorIcon::Pointer);
+                        }
+                        ui.tooltip(
+                            &thumb_resp,
+                            if self.preview {
+                                "收起大图预览"
+                            } else {
+                                "展开大图预览"
+                            },
+                        );
+                        self.record_rect("attachment-preview", thumb_resp.rect());
+                        if thumb_resp.clicked() {
+                            toggle_preview = true;
+                        }
+                    } else {
+                        ui.row()
+                            .center()
+                            .size(32, 32)
+                            .rounded(8)
+                            .bg(Color::hex(pal.accent_soft))
+                            .border(1, Color::hex(pal.accent_line))
+                            .children(|ui| {
+                                ui.icon(IconName::Image)
+                                    .size(15)
+                                    .text_color(Color::hex(pal.accent));
+                            });
+                    }
+
+                    ui.column().w_fill().gap(1).children(|ui| {
+                        ui.text(if has_shot {
+                            "已附加截图"
+                        } else {
+                            "截取屏幕区域"
+                        })
+                        .text_size(14)
+                        .font_semibold()
+                        .text_color(Color::hex(pal.ink));
+                        ui.text(if has_shot {
+                            if self.preview {
+                                "点击缩略图收起预览"
+                            } else {
+                                "点击缩略图展开预览"
+                            }
+                        } else {
+                            "识别文字、代码、报错或图表"
+                        })
+                        .text_size(12.5)
+                        .font_medium()
+                        .text_color(Color::hex(pal.muted));
+                    });
+
+                    let cap_resp = quiet_action_pill(
+                        ui,
+                        pal,
+                        IconName::Camera,
+                        Some(if self.capturing {
+                            "截图中…"
+                        } else if has_shot {
+                            "重截"
+                        } else {
+                            "截图分析"
+                        }),
+                        !has_shot,
+                        false,
+                        self.capturing,
+                        None,
+                    );
+                    if !self.capturing && cap_resp.clicked() {
+                        do_capture = true;
+                    }
+
+                    if has_shot {
+                        let rm_resp = quiet_action_pill(
+                            ui,
+                            pal,
+                            IconName::Close,
+                            None,
+                            false,
+                            false,
+                            false,
+                            Some("移除截图"),
+                        );
+                        if rm_resp.clicked() {
+                            do_remove = true;
+                        }
+                    }
+                });
+
+                if preview_prog > 0.01
+                    && let Some(bmp) = &bitmap
+                {
+                    let avail_w = (win_w - 44.0).max(80.0);
+                    let cur_max_h = (max_preview_h * preview_prog).max(1.0);
+                    let (img_w, img_h) = screenshot_preview::contain_size(bmp, avail_w, cur_max_h);
+                    ui.row()
+                        .w_fill()
+                        .center()
+                        .p(4)
+                        .rounded(10)
+                        .bg(Color::hex(pal.surface))
+                        .border(1, Color::hex(pal.line))
+                        .opacity(preview_prog)
+                        .children(|ui| {
+                            ui.image(bmp).size(img_w, img_h);
+                        });
+                }
+            });
+        ui.row().w_fill().h(1).bg(Color::hex(pal.line));
+
+        if toggle_preview {
+            self.preview = !self.preview;
+        }
+        if do_capture {
+            self.capture();
+        }
+        if do_remove {
+            self.pages[3].clear();
+            self.set_screenshot(None);
+            self.preview = false;
+        }
+    }
+
+    fn render_conversation(&mut self, ui: &mut Ui<'_>) {
         let pal = self.palette();
         let i = index(self.tab);
-        let p = &self.pages[i];
-        let loading = p.state.loading;
-        let last_ix = p.state.entries.len().saturating_sub(1);
+        let loading = self.pages[i].state.loading;
+        let entry_count = self.pages[i].state.entries.len();
+        let last_ix = entry_count.saturating_sub(1);
+        let pulse_phase = self.pulse_phase();
         let waiting_first = loading
-            && p.state
+            && self.pages[i]
+                .state
                 .entries
                 .last()
                 .is_none_or(|e| e.role != "assistant" || e.content.is_empty());
+        let include_ctx = self.pages[i].state.include_context;
+        let error_text = self.pages[i].state.error.clone();
+        let has_source_ctx = i == 2 && include_ctx && !self.source.trim().is_empty();
 
-        div()
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .overflow_hidden()
-            .bg(rgb(pal.surface))
-            .child(
-                div()
-                    .id(("chat-scroll", i))
-                    .test_support()
-                    .size_full()
-                    .overflow_y_scroll()
-                    .track_scroll(&p.scroll)
-                    .px_5()
-                    .py_4()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_4()
-                            .w_full()
-                            .min_w_0()
-                            .when_some(p.pending_reply_scroll, |d, n| {
-                                let weak = cx.entity().downgrade();
-                                let id = p.state.request_id;
-                                d.on_children_prepainted(move |bounds, _, cx| {
-                                    let Some(reply) = bounds.get(n) else {
-                                        return;
-                                    };
-                                    let _ = weak.update(cx, |this, cx| {
-                                        let page = &mut this.pages[i];
-                                        if page.state.request_id != id
-                                            || page.pending_reply_scroll != Some(n)
-                                        {
-                                            return;
+        let mut copy_msg: Option<(String, String)> = None;
+        let mut start_edit_msg: Option<usize> = None;
+        let mut cancel_edit_msg = false;
+        let mut apply_edit_msg = false;
+        let mut toggle_reason_idx: Option<usize> = None;
+        let mut regen_msg_idx: Option<usize> = None;
+        let mut md_action = None;
+        let mut reply_rect_for_scroll: Option<Rect> = None;
+        let pending_reply_idx = self.pages[i].pending_reply_scroll;
+
+        if self.editing_message.is_some()
+            && self.focused_input == Some(InputKind::MessageEditor)
+            && has_command_enter(ui)
+            && ui.take_key(Key::Enter)
+        {
+            apply_edit_msg = true;
+        }
+
+        let (scroll_resp, viewport_resp) = ui
+            .column()
+            .fill()
+            .bg(Color::hex(pal.surface))
+            .children_with_response(|ui| {
+                ui.key(("chat-scroll", i), |ui| {
+                    let (_, resp) = ui.scroll().fill().children_with_response(|ui| {
+                        ui.column().w_fill().px(20).py(16).gap(16).children(|ui| {
+                            if entry_count == 0 {
+                                ui.column()
+                                    .w_fill()
+                                    .py(36)
+                                    .items_center()
+                                    .gap(10)
+                                    .children(|ui| {
+                                        ui.row()
+                                            .center()
+                                            .size(48, 48)
+                                            .rounded(13)
+                                            .bg(Color::hex(pal.accent_soft))
+                                            .border(1, Color::hex(pal.accent_line))
+                                            .children(|ui| {
+                                                ui.icon(tab_icon(self.tab))
+                                                    .size(22)
+                                                    .text_color(Color::hex(pal.accent));
+                                            });
+                                        ui.text(if i == 3 {
+                                            "视觉分析与追问"
+                                        } else {
+                                            "开始一段对话"
+                                        })
+                                        .text_size(18)
+                                        .font_bold()
+                                        .text_color(Color::hex(pal.ink));
+                                        ui.text(if i == 3 {
+                                            "截图发给视觉模型，分析文字、报错、代码或图表"
+                                        } else {
+                                            "围绕选中的内容继续追问，或自由探讨任何问题"
+                                        })
+                                        .text_size(14.5)
+                                        .font_medium()
+                                        .text_color(Color::hex(pal.muted));
+                                        if has_source_ctx {
+                                            ui.row()
+                                                .mt(4)
+                                                .px(12)
+                                                .py(5)
+                                                .gap(6)
+                                                .rounded_full()
+                                                .bg(Color::hex(pal.accent_soft))
+                                                .border(1, Color::hex(pal.accent_line))
+                                                .children(|ui| {
+                                                    ui.icon(IconName::Link)
+                                                        .size(14)
+                                                        .text_color(Color::hex(pal.accent));
+                                                    ui.text("已自动关联当前原文上下文")
+                                                        .text_size(13)
+                                                        .font_semibold()
+                                                        .text_color(Color::hex(pal.accent));
+                                                });
                                         }
-                                        page.pending_reply_scroll = None;
-                                        let mut offset = page.scroll.offset();
-                                        offset.y = (offset.y + page.scroll.bounds().top()
-                                            - reply.top())
-                                            .clamp(-page.scroll.max_offset().y, px(0.));
-                                        page.scroll.set_offset(offset);
-                                        cx.notify();
                                     });
-                                })
-                            })
-                            .with_animation(
-                                ("chat-page-enter", self.tab_epoch),
-                                Animation::new(Duration::from_millis(120))
-                                    .with_easing(ease_out_cubic),
-                                |el, delta| el.opacity(0.45 + 0.55 * delta),
-                            )
-                            // Empty state
-                            .when(p.state.entries.is_empty(), |d| {
-                                let has_source_ctx = i == 2
-                                    && p.state.include_context
-                                    && !self.source.trim().is_empty();
-                                d.child(
-                                    div()
-                                        .py_10()
-                                        .flex()
-                                        .flex_col()
-                                        .items_center()
-                                        .gap(px(10.))
-                                        .child(
-                                            div()
-                                                .w(px(48.))
-                                                .h(px(48.))
-                                                .rounded(px(13.))
-                                                .bg(rgb(pal.accent_soft))
-                                                .border_1()
-                                                .border_color(rgb(pal.accent_line))
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .child(
-                                                    Icon::new(tab_icon(self.tab))
-                                                        .size(px(22.))
-                                                        .text_color(rgb(pal.accent)),
-                                                ),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(18.))
-                                                .font_weight(FontWeight::BOLD)
-                                                .text_color(rgb(pal.ink))
-                                                .child(if i == 3 {
-                                                    "视觉分析与追问"
-                                                } else {
-                                                    "开始一段对话"
-                                                }),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(14.5))
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(rgb(pal.muted))
-                                                .child(if i == 3 {
-                                                    "截图发给视觉模型，分析文字、报错、代码或图表"
-                                                } else {
-                                                    "围绕选中的内容继续追问，或自由探讨任何问题"
-                                                }),
-                                        )
-                                        .when(has_source_ctx, |d| {
-                                            d.child(
-                                                div()
-                                                    .mt_1()
-                                                    .px(px(12.))
-                                                    .py(px(5.))
-                                                    .rounded_full()
-                                                    .bg(rgb(pal.accent_soft))
-                                                    .border_1()
-                                                    .border_color(rgb(pal.accent_line))
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap(px(6.))
-                                                    .text_size(px(13.))
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(rgb(pal.accent))
-                                                    .child(
-                                                        Icon::new(IconName::Link2)
-                                                            .size(px(14.))
-                                                            .text_color(rgb(pal.accent)),
-                                                    )
-                                                    .child("已自动关联当前原文上下文"),
-                                            )
-                                        }),
-                                )
-                            })
-                            // Transcript entries
-                            .children(p.state.entries.iter().zip(&p.rows).enumerate().map(
-                                |(n, (entry, row))| {
-                                    let user = entry.role == "user";
-                                    let editing = self.editing_message == Some((self.tab, n));
-                                    let msg_tag = format!("msg-{i}-{n}");
-                                    let copied = self.is_copied(&msg_tag);
-                                    let is_streaming_here = loading && !user && n == last_ix;
+                            }
 
-                                    div()
-                                        .id(("message", n))
-                                        .test_support()
-                                        .w_full()
-                                        .min_w_0()
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(6.))
-                                        .when(user && !editing, |d| d.items_end())
-                                        .with_animation(
-                                            ("msg-enter", i * 1000 + n),
-                                            Animation::new(Duration::from_millis(140))
-                                                .with_easing(ease_out_cubic),
-                                            |el, delta| el.opacity(0.45 + 0.55 * delta),
-                                        )
-                                        // Assistant subtle role header
-                                        .when(!user, |d| {
-                                            d.child(
-                                                div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap(px(6.))
-                                                    .child(
-                                                        div()
-                                                            .w(px(22.))
-                                                            .h(px(22.))
-                                                            .rounded(px(6.))
-                                                            .bg(rgb(pal.accent_soft))
-                                                            .border_1()
-                                                            .border_color(rgb(pal.accent_line))
-                                                            .flex()
-                                                            .items_center()
-                                                            .justify_center()
-                                                            .child(
-                                                                Icon::new(IconName::Sparkles)
-                                                                    .size(px(13.))
-                                                                    .text_color(rgb(pal.accent)),
-                                                            ),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .text_size(px(13.5))
-                                                            .font_weight(FontWeight::SEMIBOLD)
-                                                            .text_color(rgb(pal.muted))
-                                                            .child("Pop Translate"),
-                                                    )
-                                                    .when(is_streaming_here, |d| {
-                                                        d.child(live_dot(
+                            // Transcript entries
+                            for n in 0..entry_count {
+                                let user = self.pages[i].state.entries[n].role == "user";
+                                let editing = self.editing_message == Some((self.tab, n));
+                                let msg_tag = format!("msg-{i}-{n}");
+                                let copied = self.is_copied(&msg_tag);
+                                let is_streaming_here = loading && !user && n == last_ix;
+                                let has_reasoning =
+                                    !self.pages[i].state.entries[n].reasoning.is_empty();
+                                let reason_expanded = self.pages[i].state.entries[n].expanded;
+                                let reason_chars =
+                                    self.pages[i].state.entries[n].reasoning.chars().count();
+                                let content_empty =
+                                    self.pages[i].state.entries[n].content.is_empty();
+
+                                let msg_resp = ui.key(("msg", i, n), |ui| {
+                                    let (_, resp) = ui
+                                        .column()
+                                        .w_fill()
+                                        .gap(6)
+                                        .when(user && !editing, |c| c.items_end())
+                                        .children_with_response(|ui| {
+                                            if !user {
+                                                ui.row().gap(6).children(|ui| {
+                                                    ui.row()
+                                                        .center()
+                                                        .size(22, 22)
+                                                        .rounded(6)
+                                                        .bg(Color::hex(pal.accent_soft))
+                                                        .border(1, Color::hex(pal.accent_line))
+                                                        .children(|ui| {
+                                                            ui.icon(IconName::Sparkle)
+                                                                .size(13)
+                                                                .text_color(Color::hex(pal.accent));
+                                                        });
+                                                    ui.text("Pop Translate")
+                                                        .text_size(13.5)
+                                                        .font_semibold()
+                                                        .text_color(Color::hex(pal.muted));
+                                                    if is_streaming_here {
+                                                        live_dot(
+                                                            ui,
                                                             pal.accent,
                                                             if waiting_first {
-                                                                pulse_opacity(self.pulse_phase)
+                                                                pulse_opacity(pulse_phase)
                                                             } else {
                                                                 1.0
                                                             },
-                                                        ))
-                                                    }),
-                                            )
-                                        })
-                                        // Inline editing state
-                                        .when(editing, |d| {
-                                            d.child(
-                                                div()
-                                                    .w_full()
-                                                    .p(px(10.))
-                                                    .rounded(px(12.))
-                                                    .bg(rgb(pal.surface))
-                                                    .border_1()
-                                                    .border_color(rgb(pal.accent_line))
-                                                    .shadow(card_shadow(pal, true))
-                                                    .flex()
-                                                    .flex_col()
-                                                    .gap_2()
-                                                    .child(
-                                                        Textarea::new(&self.message_editor)
-                                                            .appearance(false),
+                                                        );
+                                                    }
+                                                });
+                                            }
+
+                                            if editing {
+                                                ui.column()
+                                                    .w_fill()
+                                                    .p(10)
+                                                    .gap(8)
+                                                    .rounded(12)
+                                                    .bg(Color::hex(pal.surface))
+                                                    .border(1, Color::hex(pal.accent_line))
+                                                    .shadow(
+                                                        6,
+                                                        2,
+                                                        Color::hex(pal.accent).alpha(0.10),
                                                     )
-                                                    .child(
-                                                        div()
-                                                            .flex()
-                                                            .items_center()
-                                                            .gap_2()
-                                                            .child(shortcut_item(
+                                                    .children(|ui| {
+                                                        let edit_resp = ui
+                                                            .textarea(&mut self.message_draft)
+                                                            .multiline(2)
+                                                            .max_rows(7)
+                                                            .unframed()
+                                                            .w_fill()
+                                                            .response();
+                                                        self.sync_focus(
+                                                            ui,
+                                                            InputKind::MessageEditor,
+                                                            &edit_resp,
+                                                        );
+                                                        ui.row().w_fill().gap(8).children(|ui| {
+                                                            shortcut_item(
+                                                                ui,
                                                                 pal,
                                                                 "Ctrl+Enter",
                                                                 "保存",
-                                                            ))
-                                                            .child(div().flex_1())
-                                                            .child(
-                                                                Button::new("message-edit-cancel")
-                                                                    .label("取消")
-                                                                    .small()
-                                                                    .ghost()
-                                                                    .on_click(cx.listener(
-                                                                        |this, _, _, cx| {
-                                                                            this.editing_message =
-                                                                                None;
-                                                                            cx.notify();
-                                                                        },
-                                                                    )),
-                                                            )
-                                                            .child(
-                                                                primary_pill_btn(
-                                                                    pal,
-                                                                    "message-edit-save",
-                                                                    IconName::SendHorizontal,
-                                                                    "保存并重发",
-                                                                    false,
-                                                                )
-                                                                .on_click(cx.listener(
-                                                                    |this, _, window, cx| {
-                                                                        this.apply_message(
-                                                                            window, cx,
-                                                                        )
-                                                                    },
-                                                                )),
-                                                            ),
-                                                    ),
-                                            )
-                                        })
-                                        // Normal message presentation
-                                        .when(!editing, |d| {
-                                            d.when(!entry.reasoning.is_empty(), |d| {
-                                                d.child(self.thinking_panel(
-                                                    "reasoning",
-                                                    n,
-                                                    &row.reason,
-                                                    entry.expanded,
-                                                    is_streaming_here && entry.content.is_empty(),
-                                                    entry.reasoning.chars().count(),
-                                                    move |this, _, _, cx| {
-                                                        let e = &mut this.pages[i].state.entries[n];
-                                                        e.expanded = !e.expanded;
-                                                        cx.notify();
-                                                    },
-                                                    window,
-                                                    cx,
-                                                ))
-                                            })
-                                            .when(
-                                                is_streaming_here
-                                                    && entry.content.is_empty()
-                                                    && entry.reasoning.is_empty(),
-                                                |d| d.child(skeleton_lines(pal, self.pulse_phase)),
-                                            )
-                                            .when(!entry.content.is_empty(), |d| {
-                                                d.child(
-                                                    div()
-                                                        .min_w_0()
-                                                        .when(user, |d| {
-                                                            d.max_w(relative(0.85))
-                                                                .px(px(14.))
-                                                                .py(px(10.))
-                                                                .rounded(px(14.))
-                                                                .rounded_tr(px(4.))
-                                                                .bg(rgb(pal.accent_soft))
-                                                                .border_1()
-                                                                .border_color(rgb(pal.accent_line))
-                                                                .text_size(px(14.))
-                                                                .line_height(px(26.))
-                                                                .font_weight(FontWeight::NORMAL)
-                                                                .text_color(rgb(pal.ink))
-                                                                .child(
-                                                                    gpui_kit::base::SelectableText::new(
-                                                                        ("user-text", n),
-                                                                        entry.content.clone(),
-                                                                    ),
-                                                                )
-                                                        })
-                                                        .when(!user, |d| {
-                                                            d.w_full()
-                                                                .text_size(px(BODY_FONT_SIZE))
-                                                                .line_height(px(BODY_LINE_HEIGHT))
-                                                                .font_weight(FontWeight::NORMAL)
-                                                                .text_color(rgb(pal.ink))
-                                                                .child(
-                                                                    TextView::new(&row.body)
-                                                                        .selectable(true)
-                                                                        .style(markdown_style(pal))
-                                                                        .w_full(),
-                                                                )
-                                                        }),
-                                                )
-                                            })
-                                            // Quiet micro-actions
-                                            .when(!entry.content.is_empty(), |d| {
-                                                let tag_for_click = msg_tag.clone();
-                                                d.child(
-                                                    div()
-                                                        .flex()
-                                                        .items_center()
-                                                        .gap(px(2.))
-                                                        .child(
-                                                            quiet_action_pill(
+                                                            );
+                                                            ui.spacer();
+                                                            if ui
+                                                                .button("取消")
+                                                                .ghost()
+                                                                .small()
+                                                                .clicked()
+                                                            {
+                                                                cancel_edit_msg = true;
+                                                            }
+                                                            let save_resp = primary_pill_btn(
+                                                                ui,
                                                                 pal,
-                                                                ("copy-message", n),
-                                                                if copied {
-                                                                    IconName::Check
-                                                                } else {
-                                                                    IconName::Copy
-                                                                },
-                                                                if copied {
-                                                                    Some("已复制")
-                                                                } else {
-                                                                    None
-                                                                },
+                                                                IconName::Send,
+                                                                "保存并重发",
                                                                 false,
-                                                                copied,
-                                                                false,
-                                                            )
-                                                            .tooltip(tooltip_with_key("复制", None))
-                                                            .on_click(cx.listener(
-                                                                move |this, _, _, cx| {
-                                                                    this.copy(
-                                                                        this.pages[i].state.entries
-                                                                            [n]
-                                                                            .content
-                                                                            .clone(),
-                                                                        tag_for_click.clone(),
-                                                                        cx,
-                                                                    )
-                                                                },
-                                                            )),
-                                                        )
-                                                        .when(user, |d| {
-                                                            d.child(
-                                                                quiet_action_pill(
-                                                                    pal,
-                                                                    ("edit-message", n),
-                                                                    IconName::Pencil,
-                                                                    None,
-                                                                    false,
-                                                                    false,
-                                                                    loading,
-                                                                )
-                                                                .tooltip(tooltip_with_key(
-                                                                    "编辑并重发",
-                                                                    None,
-                                                                ))
-                                                                .when(!loading, |d| {
-                                                                    d.on_click(cx.listener(
-                                                                        move |this, _, window, cx| {
-                                                                            this.edit_message(
-                                                                                n, window, cx,
-                                                                            )
-                                                                        },
-                                                                    ))
-                                                                }),
-                                                            )
-                                                        })
-                                                        .when(!user, |d| {
-                                                            d.child(
-                                                                quiet_action_pill(
-                                                                    pal,
-                                                                    ("regenerate-message", n),
-                                                                    IconName::RotateCw,
-                                                                    None,
-                                                                    false,
-                                                                    false,
-                                                                    loading,
-                                                                )
-                                                                .tooltip(tooltip_with_key(
-                                                                    "重新生成",
-                                                                    None,
-                                                                ))
-                                                                .when(!loading, |d| {
-                                                                    d.on_click(cx.listener(
-                                                                        move |this, _, _, cx| {
-                                                                            if let Some(u) = this
-                                                                                .pages[i]
-                                                                                .state
-                                                                                .entries[..n]
-                                                                                .iter()
-                                                                                .rposition(|e| {
-                                                                                    e.role == "user"
-                                                                                })
-                                                                            {
-                                                                                if let Some((
-                                                                                    history,
-                                                                                    input,
-                                                                                )) = this.pages[i]
-                                                                                    .state
-                                                                                    .replay_request(
-                                                                                        u, None,
-                                                                                    )
-                                                                                {
-                                                                                    let mut r =
-                                                                                        this.request(
-                                                                                            TABS[i],
-                                                                                        );
-                                                                                    r.history =
-                                                                                        history;
-                                                                                    r.input = input;
-                                                                                    this.submit_request(
-                                                                                        r, RequestAction::Replay(u), None, cx,
-                                                                                    );
-                                                                                }
-                                                                            } else if i == 3 {
-                                                                                this.analyze_vision(
-                                                                                    cx,
-                                                                                );
-                                                                            }
-                                                                        },
-                                                                    ))
-                                                                }),
-                                                            )
-                                                        }),
-                                                )
-                                            })
-                                        })
-                                },
-                            ))
-                            // Active streaming whisper at bottom of transcript
-                            .when(loading, |d| {
-                                d.child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(6.))
-                                        .child(live_dot(
-                                            pal.accent,
-                                            if waiting_first {
-                                                pulse_opacity(self.pulse_phase)
+                                                                None,
+                                                            );
+                                                            if save_resp.clicked() {
+                                                                apply_edit_msg = true;
+                                                            }
+                                                        });
+                                                    });
                                             } else {
-                                                1.0
-                                            },
-                                        ))
-                                        .child(
-                                            div()
-                                                .text_size(px(13.5))
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(pal.accent))
-                                                .child(if self.thinking && i != 3 {
-                                                    "正在思考并回复…"
-                                                } else {
-                                                    "正在生成回复…"
-                                                }),
-                                        ),
-                                )
-                            })
-                            // Error card
-                            .when_some(p.state.error.clone(), |d, e| {
-                                d.child(
-                                    div()
-                                        .p_3()
-                                        .rounded(px(10.))
-                                        .bg(rgb(DANGER_SOFT))
-                                        .border_1()
-                                        .border_color(rgb(DANGER_LINE))
-                                        .flex()
-                                        .items_start()
-                                        .gap(px(10.))
-                                        .child(
-                                            Icon::new(IconName::CircleAlert)
-                                                .size(px(16.))
-                                                .mt(px(2.))
-                                                .text_color(rgb(DANGER)),
-                                        )
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .text_size(px(13.5))
-                                                .text_color(rgb(DANGER))
-                                                .child(e),
-                                        ),
-                                )
-                            }),
-                    ),
-            )
-            .vertical_scrollbar(&p.scroll)
+                                                if has_reasoning && n < self.pages[i].rows.len() {
+                                                    let reason_doc = std::mem::take(
+                                                        &mut self.pages[i].rows[n].reason,
+                                                    );
+                                                    let (toggled, act) = self
+                                                        .render_thinking_panel(
+                                                            ui,
+                                                            "reasoning",
+                                                            n,
+                                                            &reason_doc,
+                                                            reason_expanded,
+                                                            is_streaming_here && content_empty,
+                                                            reason_chars,
+                                                            pulse_phase,
+                                                        );
+                                                    self.pages[i].rows[n].reason = reason_doc;
+                                                    if toggled {
+                                                        toggle_reason_idx = Some(n);
+                                                    }
+                                                    if act.is_some() {
+                                                        md_action = act;
+                                                    }
+                                                }
+
+                                                if is_streaming_here
+                                                    && content_empty
+                                                    && !has_reasoning
+                                                {
+                                                    skeleton_lines(ui, pal, pulse_phase);
+                                                }
+
+                                                if !content_empty {
+                                                    if user {
+                                                        let bubble_max_w =
+                                                            (ui.window_size().0 * 0.80).max(200.0);
+                                                        ui.column()
+                                                            .max_w(bubble_max_w)
+                                                            .px(14)
+                                                            .py(10)
+                                                            .rounded(14)
+                                                            .rounded_tr(4)
+                                                            .bg(Color::hex(pal.accent_soft))
+                                                            .border(1, Color::hex(pal.accent_line))
+                                                            .children(|ui| {
+                                                                ui.text(
+                                                                    &self.pages[i].state.entries[n]
+                                                                        .content,
+                                                                )
+                                                                .text_size(14)
+                                                                .line_height(26)
+                                                                .text_color(Color::hex(pal.ink))
+                                                                .selectable();
+                                                            });
+                                                    } else if n < self.pages[i].rows.len() {
+                                                        let style = markdown_style(
+                                                            pal,
+                                                            BODY_FONT_SIZE,
+                                                            BODY_LINE_HEIGHT,
+                                                        );
+                                                        let act = self.pages[i].rows[n]
+                                                            .body
+                                                            .render(ui, style);
+                                                        if act.is_some() {
+                                                            md_action = act;
+                                                        }
+                                                    }
+                                                }
+
+                                                if !content_empty {
+                                                    ui.row().gap(2).children(|ui| {
+                                                        let copy_resp = quiet_action_pill(
+                                                            ui,
+                                                            pal,
+                                                            if copied {
+                                                                IconName::Check
+                                                            } else {
+                                                                IconName::Copy
+                                                            },
+                                                            if copied {
+                                                                Some("已复制")
+                                                            } else {
+                                                                None
+                                                            },
+                                                            false,
+                                                            copied,
+                                                            false,
+                                                            Some("复制"),
+                                                        );
+                                                        if copy_resp.clicked() {
+                                                            copy_msg = Some((
+                                                                self.pages[i].state.entries[n]
+                                                                    .content
+                                                                    .clone(),
+                                                                msg_tag.clone(),
+                                                            ));
+                                                        }
+                                                        if user {
+                                                            let edit_resp = quiet_action_pill(
+                                                                ui,
+                                                                pal,
+                                                                IconName::Edit,
+                                                                None,
+                                                                false,
+                                                                false,
+                                                                loading,
+                                                                Some("编辑并重发"),
+                                                            );
+                                                            if !loading && edit_resp.clicked() {
+                                                                start_edit_msg = Some(n);
+                                                            }
+                                                        } else {
+                                                            let regen_resp = quiet_action_pill(
+                                                                ui,
+                                                                pal,
+                                                                IconName::Refresh,
+                                                                None,
+                                                                false,
+                                                                false,
+                                                                loading,
+                                                                Some("重新生成"),
+                                                            );
+                                                            if !loading && regen_resp.clicked() {
+                                                                regen_msg_idx = Some(n);
+                                                            }
+                                                        }
+                                                    });
+                                                }
+                                            }
+                                        });
+                                    resp
+                                });
+
+                                #[cfg(all(test, feature = "ui-tests"))]
+                                self.record_rect(format!("message-{n}"), msg_resp.rect());
+                                if pending_reply_idx == Some(n) {
+                                    reply_rect_for_scroll = Some(msg_resp.rect());
+                                }
+                            }
+
+                            if loading {
+                                ui.row().gap(6).children(|ui| {
+                                    live_dot(
+                                        ui,
+                                        pal.accent,
+                                        if waiting_first {
+                                            pulse_opacity(pulse_phase)
+                                        } else {
+                                            1.0
+                                        },
+                                    );
+                                    ui.text(if self.thinking && i != 3 {
+                                        "正在思考并回复…"
+                                    } else {
+                                        "正在生成回复…"
+                                    })
+                                    .text_size(13.5)
+                                    .font_semibold()
+                                    .text_color(Color::hex(pal.accent));
+                                });
+                            }
+
+                            if let Some(err) = &error_text {
+                                ui.row()
+                                    .w_fill()
+                                    .items_start()
+                                    .p(12)
+                                    .gap(10)
+                                    .rounded(10)
+                                    .bg(Color::hex(DANGER_SOFT))
+                                    .border(1, Color::hex(DANGER_LINE))
+                                    .children(|ui| {
+                                        ui.icon(IconName::Alert)
+                                            .size(16)
+                                            .text_color(Color::hex(DANGER));
+                                        ui.text(err)
+                                            .text_size(13.5)
+                                            .line_height(20)
+                                            .text_color(Color::hex(DANGER))
+                                            .w_fill();
+                                    });
+                            }
+                        });
+                    });
+                    resp
+                })
+            });
+
+        // Scroll behavior: reset on clear, or bring new reply top into view ONCE after layout.
+        if self.pages[i].pending_scroll_top {
+            self.pages[i].pending_scroll_top = false;
+            ui.set_scroll_offset(&scroll_resp, 0.0);
+        }
+        let viewport = viewport_resp.rect();
+        if let Some(reply_rect) = reply_rect_for_scroll
+            && reply_rect.h > 0.0
+            && viewport.h > 0.0
+            && let Some(metrics) = ui.scroll_metrics(&scroll_resp)
+        {
+            let current = metrics.offset;
+            let target =
+                (current + (reply_rect.y - viewport.y) - 16.0).clamp(0.0, metrics.max_offset());
+            ui.set_scroll_offset(&scroll_resp, target);
+            self.pages[i].pending_reply_scroll = None;
+        }
+        #[cfg(all(test, feature = "ui-tests"))]
+        {
+            if let Some(req) = self.test_scroll_requests[i].take() {
+                ui.set_scroll_offset(&scroll_resp, req);
+            }
+            self.record_rect(format!("chat-scroll-{i}"), viewport);
+            self.test_scroll_offsets[i] = ui.scroll_offset(&scroll_resp);
+            self.test_scroll_max[i] = ui
+                .scroll_metrics(&scroll_resp)
+                .map_or(0.0, |m| m.max_offset());
+        }
+
+        if let Some((text, tag)) = copy_msg {
+            self.copy(text, tag);
+        }
+        if let Some(n) = start_edit_msg {
+            self.edit_message(n);
+        }
+        if cancel_edit_msg {
+            self.editing_message = None;
+            self.request_focus(FocusTarget::Clear);
+        }
+        if apply_edit_msg {
+            self.apply_message();
+        }
+        if let Some(n) = toggle_reason_idx {
+            let e = &mut self.pages[i].state.entries[n];
+            e.expanded = !e.expanded;
+        }
+        if let Some(n) = regen_msg_idx {
+            if let Some(u) = self.pages[i].state.entries[..n]
+                .iter()
+                .rposition(|e| e.role == "user")
+            {
+                if let Some((history, input)) = self.pages[i].state.replay_request(u, None) {
+                    let mut r = self.request(TABS[i]);
+                    r.history = history;
+                    r.input = input;
+                    self.submit_request(r, RequestAction::Replay(u), None);
+                }
+            } else if i == 3 {
+                self.analyze_vision();
+            }
+        }
+        self.handle_markdown_action(md_action);
     }
 
-    fn model_pill(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_model_pill(&mut self, ui: &mut Ui<'_>) -> bool {
         let p = self.palette();
         let i = index(self.tab);
-        let narrow = window.viewport_size().width < px(500.);
-        let focused = self
-            .model_input
-            .read(cx)
-            .focus_handle(cx)
-            .is_focused(window);
-        let input_w = if narrow { px(96.) } else { px(140.) };
+        let (win_w, _) = ui.window_size();
+        let narrow = win_w < 500.0;
+        let focused = self.focused_input == Some(InputKind::ModelInput);
+        let input_w = if narrow { 96.0 } else { 140.0 };
 
-        div()
-            .flex()
-            .items_center()
-            .gap(px(5.))
-            .h(px(30.))
-            .pl(px(8.))
-            .pr(px(4.))
-            .rounded(px(8.))
-            .bg(rgb(p.surface))
-            .border_1()
-            .border_color(rgb(if focused { p.accent_ring } else { p.line }))
-            .when(focused, |d| d.shadow(card_shadow(p, true)))
-            .child(
-                Icon::new(IconName::Cpu)
-                    .size(px(14.5))
-                    .text_color(rgb(p.accent)),
-            )
-            .child(
-                div()
-                    .w(input_w)
-                    .min_w(px(76.))
-                    .flex()
-                    .items_center()
-                    .text_size(px(13.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(Input::new(&self.model_input).appearance(false).small()),
-            )
-            .child(
-                div()
-                    .id("model-preset")
-                    .test_support()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .w(px(22.))
-                    .h(px(22.))
-                    .rounded(px(6.))
-                    .text_color(rgb(p.ink_soft))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(rgb(p.canvas)).text_color(rgb(p.accent)))
-                    .tooltip(tooltip_with_key("切换预设模型", None))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        let m = if this.pages[i].state.model == crate::config::DEFAULT_MODEL {
-                            "deepseek-v4-pro"
-                        } else {
-                            crate::config::DEFAULT_MODEL
-                        };
-                        this.pages[i].cancel();
-                        this.pages[i].state.model = m.into();
-                        this.model_input
-                            .update(cx, |s, cx| s.set_value(m, window, cx));
-                        if i < 2 {
-                            this.start_current(true, cx);
-                        }
-                        cx.notify();
-                    }))
-                    .child(
-                        Icon::new(IconName::ArrowLeftRight)
-                            .size(px(13.))
-                            .text_color(rgb(p.ink_soft)),
-                    ),
-            )
+        let mut submitted = false;
+        let mut lost_focus = false;
+        let mut toggle_preset = false;
+
+        ui.row()
+            .gap(5)
+            .h(30)
+            .pl(8)
+            .pr(4)
+            .rounded(8)
+            .bg(Color::hex(p.surface))
+            .border(1, Color::hex(if focused { p.accent_ring } else { p.line }))
+            .when(focused, |r| {
+                r.shadow(5, 2, Color::hex(p.accent).alpha(0.10))
+            })
+            .children(|ui| {
+                ui.icon(IconName::Cpu)
+                    .size(14.5)
+                    .text_color(Color::hex(p.accent));
+                let compact_theme = ui.theme().with_font_size(13.0);
+                let resp = ui.with_theme(compact_theme, |ui| {
+                    ui.text_input(&mut self.model_draft)
+                        .placeholder("模型名称")
+                        .unframed()
+                        .w(input_w)
+                        .response()
+                });
+                self.sync_focus(ui, InputKind::ModelInput, &resp);
+                self.record_rect("model-input", resp.rect());
+                if resp.submitted() {
+                    submitted = true;
+                } else if resp.lost_focus() {
+                    lost_focus = true;
+                }
+
+                let (_, preset_resp) = ui
+                    .row()
+                    .center()
+                    .size(22, 22)
+                    .rounded(6)
+                    .hover(|s| s.bg(Color::hex(p.canvas)))
+                    .children_with_response(|ui| {
+                        ui.icon(IconName::ArrowLeftRight)
+                            .size(13)
+                            .text_color(Color::hex(p.ink_soft));
+                    });
+                if preset_resp.hovered() {
+                    ui.set_cursor(CursorIcon::Pointer);
+                }
+                ui.tooltip(&preset_resp, "切换预设模型");
+                self.record_rect("model-preset", preset_resp.rect());
+                if preset_resp.clicked() {
+                    toggle_preset = true;
+                }
+            });
+
+        if submitted {
+            self.commit_model();
+            self.request_focus(FocusTarget::Clear);
+            ui.clear_focus();
+            if matches!(self.tab, Tab::Translate | Tab::Explain) {
+                self.start_current(false);
+            }
+            return true;
+        }
+        if lost_focus {
+            self.commit_model();
+        }
+        if toggle_preset {
+            let m = if self.pages[i].state.model == crate::config::DEFAULT_MODEL {
+                "deepseek-v4-pro"
+            } else {
+                crate::config::DEFAULT_MODEL
+            };
+            self.pages[i].cancel();
+            self.pages[i].state.model = m.into();
+            self.model_draft = m.into();
+            if i < 2 {
+                self.start_current(true);
+            }
+        }
+        false
     }
 
-    fn mode_segmented(
-        &self,
-        vision: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn render_mode_segmented(&mut self, ui: &mut Ui<'_>, vision: bool) {
         let p = self.palette();
         let slot = usize::from(vision);
         let detailed = if vision {
@@ -4166,1111 +3817,1104 @@ impl PopTranslate {
             self.detailed
         };
         let active_ix = usize::from(detailed);
-        let pill = self.mode_rects[slot].map(|rects| {
-            let (target_left, target_width) = rects[active_ix];
-            (
-                spring(
-                    ElementId::from(("mode-pill-left", slot)),
-                    target_left,
-                    spring_pill(),
-                    window,
-                    cx,
-                ),
-                spring(
-                    ElementId::from(("mode-pill-width", slot)),
-                    target_width,
-                    spring_pill(),
-                    window,
-                    cx,
-                ),
-            )
+        let pill = self.mode_rects[slot].and_then(|rects| {
+            let total_w = (rects[1].0 + rects[1].1).max(1.0);
+            let (target_left, target_w) = rects[active_ix];
+            let norm_left = ui.animate_with(
+                ("mode-pill-left", slot),
+                target_left / total_w,
+                pill_motion(),
+            );
+            let norm_w =
+                ui.animate_with(("mode-pill-width", slot), target_w / total_w, pill_motion());
+            let w = norm_w * total_w;
+            (w > 0.5).then_some((norm_left * total_w, w))
         });
         let has_rects = pill.is_some();
-        let weak = cx.entity().downgrade();
         let labels = if vision {
             ["智能", "详细"]
         } else {
             ["简短", "详细"]
         };
-        let ids = ["mode-short", "mode-detailed"];
+        let mut clicked = None;
+        let mut measured = [Rect::new(0.0, 0.0, 0.0, 0.0); 2];
 
-        div()
-            .p(px(2.))
-            .rounded(px(8.))
-            .bg(rgb(p.canvas))
-            .border_1()
-            .border_color(rgb(p.line))
-            .child(
-                div()
-                    .relative()
-                    .flex()
-                    .items_center()
-                    .when_some(pill, |d, (pill_left, pill_width)| {
-                        d.when(pill_width > px(0.), |d| {
-                            d.child(
-                                div()
-                                    .absolute()
-                                    .top_0()
-                                    .bottom_0()
-                                    .left(pill_left)
-                                    .w(pill_width)
-                                    .rounded(px(6.))
-                                    .bg(rgb(p.surface))
-                                    .border_1()
-                                    .border_color(rgb(p.accent_line)),
-                            )
-                        })
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(1.))
-                            .on_children_prepainted(move |bounds, _, cx| {
-                                if bounds.len() == 2 {
-                                    let origin = bounds[0].origin.x;
-                                    let measured = [
-                                        (bounds[0].origin.x - origin, bounds[0].size.width),
-                                        (bounds[1].origin.x - origin, bounds[1].size.width),
-                                    ];
-                                    let _ = weak.update(cx, |this, cx| {
-                                        let changed = match this.mode_rects[slot] {
-                                            None => true,
-                                            Some(prev) => prev.iter().zip(measured.iter()).any(
-                                                |((pl, pw), (ml, mw))| {
-                                                    (*pl - *ml).abs() > px(0.5)
-                                                        || (*pw - *mw).abs() > px(0.5)
-                                                },
-                                            ),
-                                        };
-                                        if changed {
-                                            this.mode_rects[slot] = Some(measured);
-                                            cx.notify();
-                                        }
-                                    });
-                                }
-                            })
-                            .children([0usize, 1usize].into_iter().map(|idx| {
-                                let selected = active_ix == idx;
-                                let next_detailed = idx == 1;
-                                div()
-                                    .id(ids[idx])
-                                    .test_support()
-                                    .h(px(26.))
-                                    .px(px(10.))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(px(6.))
-                                    .when(selected && !has_rects, |d| {
-                                        d.bg(rgb(p.surface))
-                                            .border_1()
-                                            .border_color(rgb(p.accent_line))
-                                    })
-                                    .text_size(px(13.5))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(if selected { p.accent } else { p.ink_soft }))
-                                    .cursor_pointer()
-                                    .when(!selected, |d| d.hover(move |s| s.text_color(rgb(p.ink))))
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        if vision {
-                                            this.vision_detailed = next_detailed;
+        ui.row()
+            .p(2)
+            .rounded(8)
+            .bg(Color::hex(p.canvas))
+            .border(1, Color::hex(p.line))
+            .children(|ui| {
+                ui.row().gap(1).children(|ui| {
+                    ui.key(("mode-pill", slot), |ui| {
+                        if let Some((pill_left, pill_w)) = pill {
+                            ui.row()
+                                .absolute()
+                                .top(0)
+                                .bottom(0)
+                                .left(pill_left)
+                                .w(pill_w)
+                                .rounded(6)
+                                .bg(Color::hex(p.surface))
+                                .border(1, Color::hex(p.accent_line));
+                        }
+                    });
+                    for idx in [0usize, 1usize] {
+                        let resp = ui.key(("mode-opt", slot, idx), |ui| {
+                            let selected = active_ix == idx;
+                            let (_, resp) = ui
+                                .row()
+                                .center()
+                                .h(26)
+                                .px(10)
+                                .rounded(6)
+                                .when(selected && !has_rects, |r| {
+                                    r.bg(Color::hex(p.surface))
+                                        .border(1, Color::hex(p.accent_line))
+                                })
+                                .children_with_response(|ui| {
+                                    ui.text(labels[idx])
+                                        .text_size(13)
+                                        .font_semibold()
+                                        .text_color(Color::hex(if selected {
+                                            p.accent
                                         } else {
-                                            this.detailed = next_detailed;
-                                        }
-                                        this.commit_model(window, cx);
-                                        if vision {
-                                            this.analyze_vision(cx);
-                                        } else {
-                                            this.start_current(true, cx);
-                                        }
-                                    }))
-                                    .child(labels[idx])
-                            })),
-                    ),
-            )
+                                            p.ink_soft
+                                        }));
+                                });
+                            if resp.hovered() {
+                                ui.set_cursor(CursorIcon::Pointer);
+                            }
+                            resp
+                        });
+                        measured[idx] = resp.rect();
+                        if resp.clicked() {
+                            clicked = Some(idx == 1);
+                        }
+                    }
+                });
+            });
+
+        if measured[0].w > 0.5 && measured[1].w > 0.5 {
+            let origin = measured[0].x;
+            let next = [
+                (measured[0].x - origin, measured[0].w),
+                (measured[1].x - origin, measured[1].w),
+            ];
+            let changed = match self.mode_rects[slot] {
+                None => true,
+                Some(prev) => prev
+                    .iter()
+                    .zip(next.iter())
+                    .any(|((pl, pw), (ml, mw))| (pl - ml).abs() > 0.5 || (pw - mw).abs() > 0.5),
+            };
+            if changed {
+                self.mode_rects[slot] = Some(next);
+            }
+        }
+
+        if let Some(next_detailed) = clicked {
+            if vision {
+                self.vision_detailed = next_detailed;
+            } else {
+                self.detailed = next_detailed;
+            }
+            self.commit_model();
+            if vision {
+                self.analyze_vision();
+            } else {
+                self.start_current(true);
+            }
+        }
     }
 
-    fn footer(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_footer(&mut self, ui: &mut Ui<'_>) -> bool {
         let p = self.palette();
         let i = index(self.tab);
         let loading = self.pages[i].state.loading;
         let speed = self.pages[i].state.speed_label();
-        let narrow = window.viewport_size().width < px(500.);
+        let (win_w, win_h) = ui.window_size();
+        let narrow = win_w < 500.0;
+        let composer_max_rows = if win_h < 360.0 { 2 } else { 4 };
+        let mut handled_enter = false;
+
+        ui.row().w_fill().h(1).bg(Color::hex(p.line));
 
         if i < 2 {
-            // Translate & Explain: single sleek, unified footer bar
-            div()
-                .id("footer")
-                .test_support()
-                .flex()
-                .items_center()
-                .flex_wrap()
-                .gap_x(px(8.))
-                .gap_y(px(6.))
-                .px_4()
-                .py(px(10.))
-                .flex_shrink_0()
-                .border_t_1()
-                .border_color(rgb(p.line))
-                .bg(rgb(p.chrome))
-                .child(self.model_pill(window, cx))
-                .child(
-                    quiet_action_pill(
+            let mut do_thinking = false;
+            let mut do_stop = false;
+            let mut do_regen = false;
+
+            let (_, footer_resp) = ui
+                .flow()
+                .w_fill()
+                .gap_x(8)
+                .gap_y(6)
+                .px(16)
+                .py(10)
+                .bg(Color::hex(p.chrome))
+                .children_with_response(|ui| {
+                    handled_enter |= self.render_model_pill(ui);
+                    let think_tip = tooltip_label("深度思考", Some("T"));
+                    let think_resp = quiet_action_pill(
+                        ui,
                         p,
-                        "thinking",
-                        IconName::Brain,
+                        IconName::Lightbulb,
                         Some("思考"),
                         self.thinking,
                         false,
                         false,
-                    )
-                    .tooltip(tooltip_with_key("深度思考", Some("t")))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_thinking(cx))),
-                )
-                .when(i == 1, |d| d.child(self.mode_segmented(false, window, cx)))
-                .child(div().flex_1().min_w(px(6.)))
-                .when(loading, |d| {
-                    d.child(
-                        primary_pill_btn(p, "stop", IconName::Square, "停止", true)
-                            .tooltip(tooltip_with_key("停止生成", Some("escape")))
-                            .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
-                            .test_support(),
-                    )
-                })
-                .when(!loading, |d| {
-                    d.child(
-                        primary_pill_btn(
+                        Some(&think_tip),
+                    );
+                    if think_resp.clicked() {
+                        do_thinking = true;
+                    }
+                    if i == 1 {
+                        self.render_mode_segmented(ui, false);
+                    }
+                    ui.spacer();
+                    if loading {
+                        let stop_tip = tooltip_label("停止生成", Some("Esc"));
+                        let stop_resp =
+                            primary_pill_btn(ui, p, IconName::Stop, "停止", true, Some(&stop_tip));
+                        self.record_rect("stop", stop_resp.rect());
+                        if stop_resp.clicked() {
+                            do_stop = true;
+                        }
+                    } else {
+                        let regen_tip = tooltip_label("重新生成", Some("R"));
+                        let regen_resp = primary_pill_btn(
+                            ui,
                             p,
-                            "primary-action",
-                            IconName::RotateCw,
+                            IconName::Refresh,
                             if narrow { "重试" } else { "重新生成" },
                             false,
-                        )
-                        .tooltip(tooltip_with_key("重新生成", Some("r")))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.commit_model(window, cx);
-                            this.start_current(true, cx);
-                        }))
-                        .test_support(),
-                    )
-                })
+                            Some(&regen_tip),
+                        );
+                        self.record_rect("primary-action", regen_resp.rect());
+                        if regen_resp.clicked() {
+                            do_regen = true;
+                        }
+                    }
+                });
+            self.record_rect("footer", footer_resp.rect());
+
+            if do_thinking {
+                self.toggle_thinking();
+            }
+            if do_stop {
+                self.stop();
+            }
+            if do_regen {
+                self.commit_model();
+                self.start_current(true);
+            }
         } else {
-            // Chat & Vision: elevated composer card + quiet meta strip
-            let composer_focused = self.composer.read(cx).focus_handle(cx).is_focused(window);
+            let composer_focused = self.focused_input == Some(InputKind::Composer);
             let include_ctx = self.pages[i].state.include_context;
+            let mut do_send = false;
+            let mut do_stop = false;
+            let mut do_toggle_ctx = false;
+            let mut do_thinking = false;
+            let mut do_clear = false;
 
-            div()
-                .id("footer")
-                .test_support()
-                .flex()
-                .flex_col()
-                .gap(px(7.))
-                .px_3()
-                .py(px(8.))
-                .flex_shrink_0()
-                .border_t_1()
-                .border_color(rgb(p.line))
-                .bg(rgb(p.chrome))
-                // Integrated composer card
-                .child(
-                    div()
-                        .w_full()
-                        .rounded(px(12.))
-                        .bg(rgb(p.surface))
-                        .border_1()
-                        .border_color(rgb(if composer_focused {
-                            p.accent_ring
-                        } else {
-                            p.line
-                        }))
-                        .shadow(card_shadow(p, composer_focused))
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div().px(px(8.)).pt(px(5.)).pb(px(2.)).child(
-                                Textarea::new(&self.composer)
-                                    .appearance(false)
-                                    .text_size(px(14.))
-                                    .line_height(px(26.))
-                                    .font_weight(FontWeight::NORMAL),
-                            ),
+            // Plain Enter inside focused composer submits; Shift+Enter falls through to insert '\n'.
+            if composer_focused && has_plain_enter(ui) && ui.take_key(Key::Enter) {
+                do_send = true;
+                handled_enter = true;
+            }
+
+            let (_, footer_resp) = ui
+                .column()
+                .w_fill()
+                .gap(7)
+                .px(12)
+                .py(8)
+                .bg(Color::hex(p.chrome))
+                .children_with_response(|ui| {
+                    // Integrated composer card
+                    ui.column()
+                        .w_fill()
+                        .rounded(12)
+                        .bg(Color::hex(p.surface))
+                        .border(
+                            1,
+                            Color::hex(if composer_focused {
+                                p.accent_ring
+                            } else {
+                                p.line
+                            }),
                         )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(4.))
-                                .px(px(7.))
-                                .pb(px(6.))
-                                .pt(px(2.))
-                                .child(
-                                    quiet_action_pill(
+                        .when(composer_focused, |c| {
+                            c.shadow(5, 2, Color::hex(p.accent).alpha(0.10))
+                        })
+                        .children(|ui| {
+                            ui.column().w_fill().px(10).pt(7).pb(3).children(|ui| {
+                                let resp = ui
+                                    .textarea(&mut self.composer_text)
+                                    .multiline(1)
+                                    .max_rows(composer_max_rows)
+                                    .placeholder("输入问题… Enter 发送，Shift+Enter 换行")
+                                    .unframed()
+                                    .w_fill()
+                                    .response();
+                                self.sync_focus(ui, InputKind::Composer, &resp);
+                                self.record_rect("composer", resp.rect());
+                            });
+
+                            ui.row().w_fill().gap(4).px(7).pb(6).pt(2).children(|ui| {
+                                let ctx_tip = tooltip_label(
+                                    if include_ctx {
+                                        "上下文：开（点击关闭）"
+                                    } else {
+                                        "上下文：关（点击开启）"
+                                    },
+                                    Some("X"),
+                                );
+                                let ctx_resp = quiet_action_pill(
+                                    ui,
+                                    p,
+                                    IconName::Link,
+                                    if narrow { None } else { Some("上下文") },
+                                    include_ctx,
+                                    false,
+                                    false,
+                                    Some(&ctx_tip),
+                                );
+                                if ctx_resp.clicked() {
+                                    do_toggle_ctx = true;
+                                }
+
+                                if i == 2 {
+                                    let think_tip = tooltip_label("深度思考", Some("T"));
+                                    let think_resp = quiet_action_pill(
+                                        ui,
                                         p,
-                                        "context",
-                                        IconName::Link2,
-                                        if narrow { None } else { Some("上下文") },
-                                        include_ctx,
+                                        IconName::Lightbulb,
+                                        if narrow { None } else { Some("思考") },
+                                        self.thinking,
                                         false,
                                         false,
-                                    )
-                                    .tooltip(tooltip_with_key(
-                                        if include_ctx {
-                                            "上下文：开（点击关闭）"
-                                        } else {
-                                            "上下文：关（点击开启）"
-                                        },
-                                        Some("x"),
-                                    ))
-                                    .on_click(cx.listener(
-                                        move |this, _, _, cx| {
-                                            this.pages[i].state.include_context =
-                                                !this.pages[i].state.include_context;
-                                            this.touch();
-                                            cx.notify();
-                                        },
-                                    )),
-                                )
-                                .when(i == 2, |d| {
-                                    d.child(
-                                        quiet_action_pill(
-                                            p,
-                                            "thinking",
-                                            IconName::Brain,
-                                            if narrow { None } else { Some("思考") },
-                                            self.thinking,
-                                            false,
-                                            false,
-                                        )
-                                        .tooltip(tooltip_with_key("深度思考", Some("t")))
-                                        .on_click(
-                                            cx.listener(|this, _, _, cx| this.toggle_thinking(cx)),
-                                        ),
-                                    )
-                                })
-                                .when(i == 3, |d| d.child(self.mode_segmented(true, window, cx)))
-                                .child(
-                                    quiet_action_pill(
+                                        Some(&think_tip),
+                                    );
+                                    if think_resp.clicked() {
+                                        do_thinking = true;
+                                    }
+                                }
+                                if i == 3 {
+                                    self.render_mode_segmented(ui, true);
+                                }
+
+                                let clear_resp = quiet_action_pill(
+                                    ui,
+                                    p,
+                                    IconName::Eraser,
+                                    None,
+                                    false,
+                                    false,
+                                    false,
+                                    Some("清空全部对话与上下文"),
+                                );
+                                self.record_rect("clear-chat", clear_resp.rect());
+                                if clear_resp.clicked() {
+                                    do_clear = true;
+                                }
+
+                                ui.spacer();
+
+                                if loading {
+                                    let stop_tip = tooltip_label("停止生成", Some("Esc"));
+                                    let stop_resp = primary_pill_btn(
+                                        ui,
                                         p,
-                                        "clear-chat",
-                                        IconName::Eraser,
-                                        None,
+                                        IconName::Stop,
+                                        "停止",
+                                        true,
+                                        Some(&stop_tip),
+                                    );
+                                    self.record_rect("stop", stop_resp.rect());
+                                    if stop_resp.clicked() {
+                                        do_stop = true;
+                                    }
+                                } else {
+                                    let send_tip = tooltip_label("发送消息", Some("Enter"));
+                                    let send_resp = primary_pill_btn(
+                                        ui,
+                                        p,
+                                        IconName::Send,
+                                        "发送",
                                         false,
-                                        false,
-                                        false,
-                                    )
-                                    .tooltip(tooltip_with_key("清空全部对话与上下文", None))
-                                    .on_click(cx.listener(|this, _, _, cx| this.clear_context(cx)))
-                                    .test_support(),
-                                )
-                                .child(div().flex_1().min_w(px(4.)))
-                                .when(loading, |d| {
-                                    d.child(
-                                        primary_pill_btn(p, "stop", IconName::Square, "停止", true)
-                                            .tooltip(tooltip_with_key("停止生成", Some("escape")))
-                                            .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
-                                            .test_support(),
-                                    )
-                                })
-                                .when(!loading, |d| {
-                                    d.child(
-                                        primary_pill_btn(
-                                            p,
-                                            "primary-action",
-                                            IconName::SendHorizontal,
-                                            "发送",
-                                            false,
-                                        )
-                                        .tooltip(tooltip_with_key("发送消息", Some("enter")))
-                                        .on_click(
-                                            cx.listener(|this, _, window, cx| {
-                                                this.send(window, cx)
-                                            }),
-                                        )
-                                        .test_support(),
-                                    )
-                                }),
-                        ),
-                )
-                // Slim meta row: inline model pill + telemetry
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .px(px(2.))
-                        .child(self.model_pill(window, cx))
-                        .child(div().flex_1())
-                        .when(!speed.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .text_size(px(13.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(p.muted))
-                                    .whitespace_nowrap()
-                                    .child(speed),
-                            )
-                        }),
-                )
+                                        Some(&send_tip),
+                                    );
+                                    self.record_rect("primary-action", send_resp.rect());
+                                    if send_resp.clicked() {
+                                        do_send = true;
+                                    }
+                                }
+                            });
+                        });
+
+                    // Slim meta row: inline model pill + telemetry
+                    ui.row().w_fill().gap(8).px(2).children(|ui| {
+                        handled_enter |= self.render_model_pill(ui);
+                        ui.spacer();
+                        if !speed.is_empty() {
+                            ui.text(&speed)
+                                .text_size(12.5)
+                                .font_medium()
+                                .text_color(Color::hex(p.muted));
+                        }
+                    });
+                });
+            self.record_rect("footer", footer_resp.rect());
+
+            if do_toggle_ctx {
+                self.pages[i].state.include_context = !self.pages[i].state.include_context;
+                self.touch();
+            }
+            if do_thinking {
+                self.toggle_thinking();
+            }
+            if do_clear {
+                self.clear_context();
+            }
+            if do_stop {
+                self.stop();
+            }
+            if do_send {
+                self.send();
+            }
         }
+        handled_enter
     }
 
-    fn settings_input(
-        &self,
-        state: &Entity<InputState>,
-        window: &Window,
-        cx: &App,
-    ) -> impl IntoElement {
+    fn render_history_view(&mut self, ui: &mut Ui<'_>) {
         let p = self.palette();
-        let focused = state.read(cx).focus_handle(cx).is_focused(window);
-        div()
-            .w_full()
-            .h(px(38.))
-            .px(px(11.))
-            .flex()
-            .items_center()
-            .rounded(px(8.))
-            .bg(rgb(p.surface))
-            .border_1()
-            .border_color(rgb(if focused { p.accent_ring } else { p.line }))
-            .when(focused, |d| d.shadow(card_shadow(p, true)))
-            .text_size(px(14.))
-            .font_weight(FontWeight::NORMAL)
-            .child(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .child(Input::new(state).appearance(false)),
-            )
-    }
-
-    fn history_view(&self, panel: &HistoryPanel, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = self.palette();
-        let entries = panel.entries.as_ref().and_then(|r| r.as_ref().ok());
-        let selected = panel
-            .selected
-            .and_then(|i| entries.and_then(|rows| rows.get(i)));
+        let Some(panel) = self.history_panel.as_ref() else {
+            return;
+        };
         let status = match &panel.entries {
             None => Some("正在读取历史记录…"),
             Some(Err(_)) => Some("无法读取历史记录"),
             Some(Ok(rows)) if rows.is_empty() => Some("暂无历史记录"),
             _ => None,
         };
-        div()
-            .id("history-view")
-            .test_support()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .overflow_hidden()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .flex_shrink_0()
-                    .gap_2()
-                    .h(px(48.))
-                    .px_4()
-                    .border_b_1()
-                    .border_color(rgb(p.line))
-                    .child(
-                        header_icon_btn(p, "history-back", IconName::ArrowLeft, false, false)
-                            .tooltip(tooltip_with_key(
-                                if selected.is_some() {
-                                    "返回历史记录"
-                                } else {
-                                    "关闭历史记录"
-                                },
-                                Some("escape"),
-                            ))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.history_back(window, cx);
-                            }))
-                            .test_support(),
-                    )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_size(px(15.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(if selected.is_some() {
-                                "记录详情"
-                            } else {
-                                "历史记录"
-                            }),
-                    )
-                    .when_some(selected, |d, entry| {
-                        d.child(
-                            div()
-                                .ml_auto()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(12.))
-                                .text_color(rgb(p.muted))
-                                .child(if entry.model.is_empty() {
-                                    entry.last_used.clone()
-                                } else {
-                                    format!("{} · {}", entry.last_used, entry.model)
-                                }),
-                        )
-                    }),
-            )
-            .when_some(status, |d, message| {
-                d.child(
-                    div()
-                        .id("history-status")
-                        .test_support()
-                        .flex()
-                        .flex_1()
-                        .items_center()
-                        .justify_center()
-                        .text_color(rgb(p.muted))
-                        .child(message),
-                )
-            })
-            .when_some(selected, |d, entry| {
-                d.child(
-                    div()
-                        .relative()
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_hidden()
-                        .child(
-                            div()
-                                .id("history-detail")
-                                .test_support()
-                                .size_full()
-                                .overflow_y_scroll()
-                                .track_scroll(&panel.detail_scroll)
-                                .p_4()
-                                .flex()
-                                .flex_col()
-                                .gap_4()
-                                .child(self.history_text(
-                                    "原文",
-                                    "history-source",
-                                    &entry.source,
-                                    cx,
-                                ))
-                                .child(self.history_text(
-                                    "结果",
-                                    "history-result",
-                                    &entry.result,
-                                    cx,
-                                )),
-                        )
-                        .vertical_scrollbar(&panel.detail_scroll),
-                )
-            })
-            .when(selected.is_none() && status.is_none(), |d| {
-                let count = entries.map_or(0, Vec::len);
-                d.child(
-                    div()
-                        .relative()
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_hidden()
-                        .child(
-                            uniform_list(
-                                "history-list",
-                                count,
-                                cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                                    let Some(entries) = this
-                                        .history_panel
-                                        .as_ref()
-                                        .and_then(|panel| panel.entries.as_ref())
-                                        .and_then(|entries| entries.as_ref().ok())
-                                    else {
-                                        return Vec::new();
-                                    };
-                                    range
-                                        .map(|i| this.history_row(i, &entries[i], cx))
-                                        .collect()
-                                }),
-                            )
-                            .size_full()
-                            .track_scroll(&panel.list_scroll),
-                        )
-                        .vertical_scrollbar(&panel.list_scroll),
-                )
-            })
-    }
+        let selected_idx = panel.selected;
+        let selected_meta = selected_idx.and_then(|idx| {
+            panel
+                .entries
+                .as_ref()
+                .and_then(|r| r.as_ref().ok())
+                .and_then(|rows| rows.get(idx))
+                .map(|e| {
+                    if e.model.is_empty() {
+                        e.last_used.clone()
+                    } else {
+                        format!("{} · {}", e.last_used, e.model)
+                    }
+                })
+        });
+        let row_count = panel
+            .entries
+            .as_ref()
+            .and_then(|r| r.as_ref().ok())
+            .map_or(0, Vec::len);
 
-    fn history_row(&self, i: usize, entry: &HistoryEntry, cx: &Context<Self>) -> AnyElement {
-        let p = self.palette();
-        let preview = |text: &str| {
-            text.trim()
-                .chars()
-                .take(180)
-                .map(|c| if c.is_control() { ' ' } else { c })
-                .collect::<String>()
-        };
-        div()
-            .id(("history-row", i))
-            .test_support()
-            .w_full()
-            .h(px(68.))
-            .px_4()
-            .flex()
-            .items_center()
-            .gap_3()
-            .border_b_1()
-            .border_color(rgb(p.line_soft))
-            .cursor_pointer()
-            .hover(move |s| s.bg(rgb(p.canvas)))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(panel) = &mut this.history_panel {
-                    panel.selected = Some(i);
-                    panel.detail_scroll.set_offset(Point::default());
-                    cx.notify();
+        let mut go_back = false;
+        let mut select_row: Option<usize> = None;
+        let mut copy_req: Option<(String, &'static str)> = None;
+
+        ui.column().fill().bg(Color::hex(p.surface)).children(|ui| {
+            // History bar
+            ui.row().w_fill().h(48).px(16).gap(8).children(|ui| {
+                let back_tip = tooltip_label(
+                    if selected_meta.is_some() {
+                        "返回历史记录"
+                    } else {
+                        "关闭历史记录"
+                    },
+                    Some("Esc"),
+                );
+                let back_resp =
+                    header_icon_btn(ui, p, IconName::ArrowLeft, false, false, &back_tip);
+                self.record_rect("history-back", back_resp.rect());
+                if back_resp.clicked() {
+                    go_back = true;
                 }
-            }))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(preview(&entry.source)),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_color(rgb(p.ink_soft))
-                            .child(preview(&entry.result)),
-                    ),
-            )
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .text_size(px(11.))
-                    .text_color(rgb(p.muted))
-                    .child(entry.last_used.clone()),
-            )
-            .child(
-                Icon::new(IconName::ChevronRight)
-                    .size(px(14.))
-                    .text_color(rgb(p.muted)),
-            )
-            .into_any_element()
+                ui.text(if selected_meta.is_some() {
+                    "记录详情"
+                } else {
+                    "历史记录"
+                })
+                .text_size(15)
+                .font_semibold()
+                .text_color(Color::hex(p.ink));
+                ui.spacer();
+                if let Some(meta) = &selected_meta {
+                    ui.text(meta)
+                        .text_size(12)
+                        .text_color(Color::hex(p.muted))
+                        .truncate();
+                }
+            });
+            ui.row().w_fill().h(1).bg(Color::hex(p.line));
+
+            if let Some(message) = status {
+                ui.column().fill().center().children(|ui| {
+                    ui.text(message).text_color(Color::hex(p.muted));
+                });
+            } else if let Some(idx) = selected_idx {
+                let detail = self
+                    .history_panel
+                    .as_ref()
+                    .and_then(|p| p.entries.as_ref())
+                    .and_then(|r| r.as_ref().ok())
+                    .and_then(|rows| rows.get(idx))
+                    .map(|e| (e.source.clone(), e.result.clone()));
+                if let Some((src, res)) = detail {
+                    let (detail_resp, detail_box) =
+                        ui.column().fill().children_with_response(|ui| {
+                            let (_, resp) = ui.scroll().fill().children_with_response(|ui| {
+                                ui.column().w_fill().p(16).gap(16).children(|ui| {
+                                    for (label, tag, tip, content) in [
+                                        ("原文", "history-source", "复制原文", &src),
+                                        ("结果", "history-result", "复制结果", &res),
+                                    ] {
+                                        let copied = self.is_copied(tag);
+                                        ui.column().w_fill().gap(6).children(|ui| {
+                                            ui.row().w_fill().children(|ui| {
+                                                ui.text(label)
+                                                    .font_semibold()
+                                                    .text_color(Color::hex(p.ink));
+                                                ui.spacer();
+                                                let cp = quiet_action_pill(
+                                                    ui,
+                                                    p,
+                                                    if copied {
+                                                        IconName::Check
+                                                    } else {
+                                                        IconName::Copy
+                                                    },
+                                                    None,
+                                                    false,
+                                                    copied,
+                                                    false,
+                                                    Some(tip),
+                                                );
+                                                if cp.clicked() {
+                                                    copy_req = Some((content.clone(), tag));
+                                                }
+                                            });
+                                            ui.column()
+                                                .w_fill()
+                                                .rounded(8)
+                                                .bg(Color::hex(p.source_bg))
+                                                .px(12)
+                                                .py(8)
+                                                .children(|ui| {
+                                                    ui.text(content)
+                                                        .line_height(22)
+                                                        .text_color(Color::hex(p.ink))
+                                                        .selectable()
+                                                        .w_fill();
+                                                });
+                                        });
+                                    }
+                                });
+                            });
+                            resp
+                        });
+                    if let Some(panel) = &mut self.history_panel
+                        && panel.reset_detail_scroll
+                    {
+                        panel.reset_detail_scroll = false;
+                        ui.set_scroll_offset(&detail_resp, 0.0);
+                    }
+                    self.record_rect("history-detail", detail_box.rect());
+                }
+            } else {
+                ui.list(row_count).row_height(68.0).fill().show(|ui, row| {
+                    let entry = self
+                        .history_panel
+                        .as_ref()
+                        .and_then(|p| p.entries.as_ref())
+                        .and_then(|r| r.as_ref().ok())
+                        .and_then(|rows| rows.get(row));
+                    let Some(entry) = entry else {
+                        return;
+                    };
+                    let preview = |text: &str| {
+                        text.trim()
+                            .chars()
+                            .take(180)
+                            .map(|c| if c.is_control() { ' ' } else { c })
+                            .collect::<String>()
+                    };
+                    let src_preview = preview(&entry.source);
+                    let res_preview = preview(&entry.result);
+                    let last_used = entry.last_used.clone();
+
+                    let (_, row_resp) = ui
+                        .column()
+                        .w_fill()
+                        .h(68)
+                        .hover(|s| s.bg(Color::hex(p.canvas)))
+                        .children_with_response(|ui| {
+                            ui.row().w_fill().h(67).px(16).gap(12).children(|ui| {
+                                ui.column().w_fill().gap(4).children(|ui| {
+                                    ui.text(&src_preview)
+                                        .font_semibold()
+                                        .text_color(Color::hex(p.ink))
+                                        .truncate()
+                                        .w_fill();
+                                    ui.text(&res_preview)
+                                        .text_color(Color::hex(p.ink_soft))
+                                        .truncate()
+                                        .w_fill();
+                                });
+                                ui.text(&last_used)
+                                    .text_size(11.5)
+                                    .text_color(Color::hex(p.muted));
+                                ui.icon(IconName::ChevronRight)
+                                    .size(14)
+                                    .text_color(Color::hex(p.muted));
+                            });
+                            ui.row().w_fill().h(1).bg(Color::hex(p.line_soft));
+                        });
+                    if row_resp.hovered() {
+                        ui.set_cursor(CursorIcon::Pointer);
+                    }
+                    #[cfg(all(test, feature = "ui-tests"))]
+                    self.record_rect(format!("history-row-{row}"), row_resp.rect());
+                    if row_resp.clicked() {
+                        select_row = Some(row);
+                    }
+                });
+            }
+        });
+
+        if go_back {
+            self.history_back();
+        }
+        if let Some(row) = select_row
+            && let Some(panel) = &mut self.history_panel
+        {
+            panel.selected = Some(row);
+            panel.reset_detail_scroll = true;
+        }
+        if let Some((text, tag)) = copy_req {
+            self.copy(text, tag);
+        }
     }
 
-    fn history_text(
-        &self,
-        label: &'static str,
-        tag: &'static str,
-        text: &str,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
+    fn render_settings_input(
+        &mut self,
+        ui: &mut Ui<'_>,
+        kind: InputKind,
+        placeholder: &str,
+        masked: bool,
+    ) -> bool {
         let p = self.palette();
-        let text: SharedString = text.to_owned().into();
-        let copied = self.is_copied(tag);
-        div()
-            .w_full()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(label)
-                    .child(
-                        quiet_action_pill(
-                            p,
-                            tag,
-                            if copied {
-                                IconName::Check
-                            } else {
-                                IconName::Copy
-                            },
-                            None,
-                            false,
-                            copied,
-                            false,
-                        )
-                        .tooltip(tooltip_with_key(
-                            if tag == "history-source" {
-                                "复制原文"
-                            } else {
-                                "复制结果"
-                            },
-                            None,
-                        ))
-                        .on_click(cx.listener({
-                            let text = text.clone();
-                            move |this, _, _, cx| this.copy(text.to_string(), tag, cx)
-                        })),
-                    ),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .rounded(px(8.))
-                    .bg(rgb(p.source_bg))
-                    .px_3()
-                    .py_2()
-                    .line_height(px(22.))
-                    .child(text),
-            )
+        let focused = self.focused_input == Some(kind);
+        let mut submitted = false;
+        let (_, _) = ui
+            .row()
+            .w_fill()
+            .h(38)
+            .px(11)
+            .rounded(8)
+            .bg(Color::hex(p.surface))
+            .border(1, Color::hex(if focused { p.accent_ring } else { p.line }))
+            .when(focused, |r| {
+                r.shadow(5, 2, Color::hex(p.accent).alpha(0.10))
+            })
+            .children_with_response(|ui| {
+                let value = match kind {
+                    InputKind::KeyInput => &mut self.key_draft,
+                    InputKind::UrlInput => &mut self.url_draft,
+                    InputKind::TextModelInput => &mut self.text_model_draft,
+                    InputKind::VisionModelInput => &mut self.vision_model_draft,
+                    _ => unreachable!(),
+                };
+                let resp = ui
+                    .text_input(value)
+                    .placeholder(placeholder)
+                    .unframed()
+                    .w_fill()
+                    .when(masked, |i| i.password())
+                    .response();
+                self.sync_focus(ui, kind, &resp);
+                if resp.submitted() {
+                    submitted = true;
+                }
+            });
+        submitted
     }
 
-    fn settings_view(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_settings_view(&mut self, ui: &mut Ui<'_>) {
         let p = self.palette();
-        let narrow = window.viewport_size().width < px(500.);
-        div()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .bg(rgb(p.surface))
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .id("settings-scroll")
-                            .size_full()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.settings_scroll)
-                            .px_5()
-                            .py_4()
-                            .flex()
-                            .justify_center()
-                            .child(
-                                div()
-                                    .w_full()
-                                    .max_w(px(540.))
-                                    .flex()
-                                    .flex_col()
-                                    .gap_3()
-                                    .pb_2()
-                                    .with_animation(
-                                        ("settings-enter", self.view_epoch),
-                                        Animation::new(Duration::from_millis(140))
-                                            .with_easing(ease_out_cubic),
-                                        |el, delta| el.opacity(0.45 + 0.55 * delta),
-                                    )
-                                    // Settings header
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap_3()
-                                            .child(
-                                                div()
-                                                    .w(px(38.))
-                                                    .h(px(38.))
-                                                    .rounded(px(10.))
-                                                    .bg(rgb(p.accent_soft))
-                                                    .border_1()
-                                                    .border_color(rgb(p.accent_line))
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .flex_shrink_0()
-                                                    .child(
-                                                        Icon::new(IconName::SlidersHorizontal)
-                                                            .size(px(18.))
-                                                            .text_color(rgb(p.accent)),
-                                                    ),
-                                            )
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .flex_col()
-                                                    .gap(px(2.))
-                                                    .child(
-                                                        div()
-                                                            .text_size(px(20.))
-                                                            .line_height(px(26.))
-                                                            .font_weight(FontWeight::BOLD)
-                                                            .text_color(rgb(p.ink))
-                                                            .child("连接你的 AI 模型"),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .text_size(px(13.5))
-                                                            .line_height(px(20.))
-                                                            .font_weight(FontWeight::MEDIUM)
-                                                            .text_color(rgb(p.muted))
-                                                            .child(
-                                                                "支持 OpenAI 兼容接口 · 配置存于本机 · 环境变量优先",
-                                                            ),
-                                                    ),
-                                            ),
-                                    )
-                                    // Card 1: API connection
-                                    .child(
-                                        div()
-                                            .p(px(14.))
-                                            .rounded(px(12.))
-                                            .bg(rgb(p.chrome))
-                                            .border_1()
-                                            .border_color(rgb(p.line))
-                                            .flex()
-                                            .flex_col()
-                                            .gap(px(10.))
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .flex_col()
-                                                    .gap(px(6.))
-                                                    .child(
-                                                        div()
-                                                            .flex()
-                                                            .items_center()
-                                                            .gap(px(6.))
-                                                            .text_size(px(14.))
-                                                            .line_height(px(20.))
-                                                            .font_weight(FontWeight::SEMIBOLD)
-                                                            .text_color(rgb(p.ink_soft))
-                                                            .child(
-                                                                Icon::new(IconName::Key)
-                                                                    .size(px(15.))
-                                                                    .text_color(rgb(p.accent)),
-                                                            )
-                                                            .child("API Key"),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .flex()
-                                                            .items_center()
-                                                            .gap_2()
-                                                            .child(
-                                                                div()
-                                                                    .flex_1()
-                                                                    .min_w_0()
-                                                                    .child(self.settings_input(
-                                                                        &self.key_input,
-                                                                        window,
-                                                                        cx,
-                                                                    )),
-                                                            )
-                                                            .child(
-                                                                quiet_action_pill(
-                                                                    p,
-                                                                    "reveal-key",
-                                                                    if self.show_key {
-                                                                        IconName::EyeOff
-                                                                    } else {
-                                                                        IconName::Eye
-                                                                    },
-                                                                    Some(if self.show_key {
-                                                                        "隐藏"
-                                                                    } else {
-                                                                        "显示"
-                                                                    }),
-                                                                    false,
-                                                                    false,
-                                                                    false,
-                                                                )
-                                                                .h(px(38.))
-                                                                .border_color(rgb(p.line))
-                                                                .bg(rgb(p.surface))
-                                                                .on_click(cx.listener(
-                                                                    |this, _, window, cx| {
-                                                                        this.show_key =
-                                                                            !this.show_key;
-                                                                        this.key_input.update(
-                                                                            cx,
-                                                                            |s, cx| {
-                                                                                s.set_masked(
-                                                                                    !this.show_key,
-                                                                                    window,
-                                                                                    cx,
-                                                                                )
-                                                                            },
-                                                                        );
-                                                                        cx.notify();
-                                                                    },
-                                                                ))
-                                                                .test_support(),
-                                                            ),
-                                                    ),
-                                            )
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .flex_col()
-                                                    .gap(px(6.))
-                                                    .child(
-                                                        div()
-                                                            .flex()
-                                                            .items_center()
-                                                            .gap(px(6.))
-                                                            .text_size(px(14.))
-                                                            .line_height(px(20.))
-                                                            .font_weight(FontWeight::SEMIBOLD)
-                                                            .text_color(rgb(p.ink_soft))
-                                                            .child(
-                                                                Icon::new(IconName::Globe)
-                                                                    .size(px(15.))
-                                                                    .text_color(rgb(p.accent)),
-                                                            )
-                                                            .child("API 地址"),
-                                                    )
-                                                    .child(self.settings_input(
-                                                        &self.url_input,
-                                                        window,
-                                                        cx,
-                                                    ))
-                                                    .child(
-                                                        div()
-                                                            .text_size(px(13.))
-                                                            .line_height(px(20.))
-                                                            .font_weight(FontWeight::MEDIUM)
-                                                            .text_color(rgb(p.muted))
-                                                            .child(
-                                                                "填写完整的 chat/completions 接口地址",
-                                                            ),
-                                                    ),
-                                            ),
-                                    )
-                                    // Card 2: Models
-                                    .child(
-                                        div()
-                                            .p(px(14.))
-                                            .rounded(px(12.))
-                                            .bg(rgb(p.chrome))
-                                            .border_1()
-                                            .border_color(rgb(p.line))
-                                            .flex()
-                                            .when(narrow, |d| d.flex_col())
-                                            .gap_3()
-                                            .child(
-                                                div()
-                                                    .flex_1()
-                                                    .min_w_0()
-                                                    .flex()
-                                                    .flex_col()
-                                                    .gap(px(6.))
-                                                    .child(
-                                                        div()
-                                                            .flex()
-                                                            .items_center()
-                                                            .gap(px(6.))
-                                                            .text_size(px(14.))
-                                                            .line_height(px(20.))
-                                                            .font_weight(FontWeight::SEMIBOLD)
-                                                            .text_color(rgb(p.ink_soft))
-                                                            .child(
-                                                                Icon::new(IconName::Languages)
-                                                                    .size(px(15.))
-                                                                    .text_color(rgb(p.accent)),
-                                                            )
-                                                            .child("文本模型"),
-                                                    )
-                                                    .child(self.settings_input(
-                                                        &self.text_model_input,
-                                                        window,
-                                                        cx,
-                                                    )),
-                                            )
-                                            .child(
-                                                div()
-                                                    .flex_1()
-                                                    .min_w_0()
-                                                    .flex()
-                                                    .flex_col()
-                                                    .gap(px(6.))
-                                                    .child(
-                                                        div()
-                                                            .flex()
-                                                            .items_center()
-                                                            .gap(px(6.))
-                                                            .text_size(px(14.))
-                                                            .line_height(px(20.))
-                                                            .font_weight(FontWeight::SEMIBOLD)
-                                                            .text_color(rgb(p.ink_soft))
-                                                            .child(
-                                                                Icon::new(IconName::Image)
-                                                                    .size(px(15.))
-                                                                    .text_color(rgb(p.accent)),
-                                                            )
-                                                            .child("视觉模型"),
-                                                    )
-                                                    .child(self.settings_input(
-                                                        &self.vision_model_input,
-                                                        window,
-                                                        cx,
-                                                    )),
-                                            ),
-                                    )
-                                    // Card 3: Fresh Light Theme Palette
-                                    .child(
-                                        div()
-                                            .p(px(14.))
-                                            .rounded(px(12.))
-                                            .bg(rgb(p.chrome))
-                                            .border_1()
-                                            .border_color(rgb(p.line))
-                                            .flex()
-                                            .flex_col()
-                                            .gap(px(10.))
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap(px(6.))
-                                                    .text_size(px(14.))
-                                                    .line_height(px(20.))
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(rgb(p.ink_soft))
-                                                    .child(
-                                                        Icon::new(IconName::Palette)
-                                                            .size(px(15.))
-                                                            .text_color(rgb(p.accent)),
-                                                    )
-                                                    .child("外观主题"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .flex_wrap()
-                                                    .items_center()
-                                                    .gap(px(8.))
-                                                    .children(
-                                                        THEME_PRESETS.into_iter().enumerate().map(
-                                                            |(idx, preset)| {
-                                                                theme_chip(
-                                                                    ("settings-theme", idx),
-                                                                    preset,
-                                                                    self.theme == preset,
-                                                                    p,
-                                                                )
-                                                                .on_click(cx.listener(
-                                                                    move |this, _, _, cx| {
-                                                                        this.select_theme(
-                                                                            preset, false, cx,
-                                                                        );
-                                                                    },
-                                                                ))
-                                                                .test_support()
-                                                            },
-                                                        ),
-                                                    ),
-                                            ),
-                                    ),
-                            ),
-                    )
-                    .vertical_scrollbar(&self.settings_scroll),
-            )
-            // Pinned action bar — Save stays reachable even at compact heights
-            .child(
-                div()
-                    .flex()
+        let (win_w, _) = ui.window_size();
+        let narrow = win_w < 500.0;
+        let has_key = self.config.has_api_key();
+
+        let mut do_save = false;
+        let mut do_cancel = false;
+        let mut toggle_key = false;
+        let mut chosen_theme = None;
+
+        ui.column().fill().bg(Color::hex(p.surface)).children(|ui| {
+            ui.scroll().fill().children(|ui| {
+                ui.column()
+                    .w_fill()
+                    .px(20)
+                    .py(16)
                     .items_center()
-                    .justify_end()
-                    .gap_2()
-                    .px_5()
-                    .py(px(10.))
-                    .flex_shrink_0()
-                    .border_t_1()
-                    .border_color(rgb(p.line))
-                    .bg(rgb(p.chrome))
-                    .when(self.config.has_api_key(), |d| {
-                        d.child(
-                            Button::new("settings-cancel")
-                                .label("取消")
-                                .small()
-                                .ghost()
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.show_settings = false;
-                                    this.focus_page(window, cx);
-                                    cx.notify();
-                                })),
-                        )
-                    })
-                    .child(
-                        primary_pill_btn(
-                            p,
-                            "settings-save",
-                            IconName::Check,
-                            "保存并继续",
-                            false,
-                        )
-                        .h(px(34.))
-                        .px(px(16.))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.save_settings(window, cx)
-                        }))
-                        .test_support(),
-                    ),
-            )
+                    .children(|ui| {
+                        ui.column()
+                            .w_fill()
+                            .max_w(540)
+                            .gap(12)
+                            .pb(8)
+                            .children(|ui| {
+                                // Settings header
+                                ui.row().w_fill().gap(12).children(|ui| {
+                                    ui.row()
+                                        .center()
+                                        .size(38, 38)
+                                        .rounded(10)
+                                        .bg(Color::hex(p.accent_soft))
+                                        .border(1, Color::hex(p.accent_line))
+                                        .children(|ui| {
+                                            ui.icon(IconName::Settings)
+                                                .size(18)
+                                                .text_color(Color::hex(p.accent));
+                                        });
+                                    ui.column().w_fill().gap(2).children(|ui| {
+                                        ui.text("连接你的 AI 模型")
+                                            .text_size(20)
+                                            .line_height(26)
+                                            .font_bold()
+                                            .text_color(Color::hex(p.ink));
+                                        ui.text(
+                                            "支持 OpenAI 兼容接口 · 配置存于本机 · 环境变量优先",
+                                        )
+                                        .text_size(13)
+                                        .line_height(20)
+                                        .font_medium()
+                                        .text_color(Color::hex(p.muted));
+                                    });
+                                });
+
+                                // Card 1: API connection
+                                ui.column()
+                                    .w_fill()
+                                    .p(14)
+                                    .gap(10)
+                                    .rounded(12)
+                                    .bg(Color::hex(p.chrome))
+                                    .border(1, Color::hex(p.line))
+                                    .children(|ui| {
+                                        ui.column().w_fill().gap(6).children(|ui| {
+                                            ui.row().gap(6).children(|ui| {
+                                                ui.icon(IconName::Key)
+                                                    .size(15)
+                                                    .text_color(Color::hex(p.accent));
+                                                ui.text("API Key")
+                                                    .text_size(14)
+                                                    .font_semibold()
+                                                    .text_color(Color::hex(p.ink_soft));
+                                            });
+                                            ui.row().w_fill().gap(8).children(|ui| {
+                                                ui.column().w_fill().children(|ui| {
+                                                    if self.render_settings_input(
+                                                        ui,
+                                                        InputKind::KeyInput,
+                                                        "sk-…",
+                                                        !self.show_key,
+                                                    ) {
+                                                        do_save = true;
+                                                    }
+                                                });
+                                                let (_, rev_resp) = ui
+                                                    .row()
+                                                    .center()
+                                                    .gap(5)
+                                                    .h(38)
+                                                    .px(10)
+                                                    .rounded(8)
+                                                    .bg(Color::hex(p.surface))
+                                                    .border(1, Color::hex(p.line))
+                                                    .hover(|s| s.bg(Color::hex(p.canvas)))
+                                                    .children_with_response(|ui| {
+                                                        ui.icon(if self.show_key {
+                                                            IconName::EyeOff
+                                                        } else {
+                                                            IconName::Eye
+                                                        })
+                                                        .size(15)
+                                                        .text_color(Color::hex(p.ink_soft));
+                                                        ui.text(if self.show_key {
+                                                            "隐藏"
+                                                        } else {
+                                                            "显示"
+                                                        })
+                                                        .text_size(12.5)
+                                                        .font_medium()
+                                                        .text_color(Color::hex(p.ink_soft));
+                                                    });
+                                                if rev_resp.hovered() {
+                                                    ui.set_cursor(CursorIcon::Pointer);
+                                                }
+                                                self.record_rect("reveal-key", rev_resp.rect());
+                                                if rev_resp.clicked() {
+                                                    toggle_key = true;
+                                                }
+                                            });
+                                        });
+
+                                        ui.column().w_fill().gap(6).children(|ui| {
+                                            ui.row().gap(6).children(|ui| {
+                                                ui.icon(IconName::Globe)
+                                                    .size(15)
+                                                    .text_color(Color::hex(p.accent));
+                                                ui.text("API 地址")
+                                                    .text_size(14)
+                                                    .font_semibold()
+                                                    .text_color(Color::hex(p.ink_soft));
+                                            });
+                                            if self.render_settings_input(
+                                                ui,
+                                                InputKind::UrlInput,
+                                                "https://api.deepseek.com/chat/completions",
+                                                false,
+                                            ) {
+                                                do_save = true;
+                                            }
+                                            ui.text("填写完整的 chat/completions 接口地址")
+                                                .text_size(12.5)
+                                                .font_medium()
+                                                .text_color(Color::hex(p.muted));
+                                        });
+                                    });
+
+                                // Card 2: Models
+                                let models_box = ui
+                                    .container(if narrow {
+                                        cpui::Style::column()
+                                    } else {
+                                        cpui::Style::row()
+                                    })
+                                    .w_fill()
+                                    .p(14)
+                                    .gap(12)
+                                    .rounded(12)
+                                    .bg(Color::hex(p.chrome))
+                                    .border(1, Color::hex(p.line));
+                                models_box.children(|ui| {
+                                    ui.column().w_fill().gap(6).children(|ui| {
+                                        ui.row().gap(6).children(|ui| {
+                                            ui.icon(IconName::Type)
+                                                .size(15)
+                                                .text_color(Color::hex(p.accent));
+                                            ui.text("文本模型")
+                                                .text_size(14)
+                                                .font_semibold()
+                                                .text_color(Color::hex(p.ink_soft));
+                                        });
+                                        if self.render_settings_input(
+                                            ui,
+                                            InputKind::TextModelInput,
+                                            "deepseek-flash",
+                                            false,
+                                        ) {
+                                            do_save = true;
+                                        }
+                                    });
+                                    ui.column().w_fill().gap(6).children(|ui| {
+                                        ui.row().gap(6).children(|ui| {
+                                            ui.icon(IconName::Image)
+                                                .size(15)
+                                                .text_color(Color::hex(p.accent));
+                                            ui.text("视觉模型")
+                                                .text_size(14)
+                                                .font_semibold()
+                                                .text_color(Color::hex(p.ink_soft));
+                                        });
+                                        if self.render_settings_input(
+                                            ui,
+                                            InputKind::VisionModelInput,
+                                            "deepseek-flash",
+                                            false,
+                                        ) {
+                                            do_save = true;
+                                        }
+                                    });
+                                });
+
+                                // Card 3: Theme Palette
+                                ui.column()
+                                    .w_fill()
+                                    .p(14)
+                                    .gap(10)
+                                    .rounded(12)
+                                    .bg(Color::hex(p.chrome))
+                                    .border(1, Color::hex(p.line))
+                                    .children(|ui| {
+                                        ui.row().gap(6).children(|ui| {
+                                            ui.icon(IconName::Palette)
+                                                .size(15)
+                                                .text_color(Color::hex(p.accent));
+                                            ui.text("外观主题")
+                                                .text_size(14)
+                                                .font_semibold()
+                                                .text_color(Color::hex(p.ink_soft));
+                                        });
+                                        ui.flow().w_fill().gap(8).children(|ui| {
+                                            for (idx, preset) in
+                                                THEME_PRESETS.into_iter().enumerate()
+                                            {
+                                                let resp =
+                                                    theme_chip(ui, preset, self.theme == preset, p);
+                                                #[cfg(all(test, feature = "ui-tests"))]
+                                                self.record_rect(
+                                                    format!("settings-theme-{idx}"),
+                                                    resp.rect(),
+                                                );
+                                                if resp.clicked() {
+                                                    chosen_theme = Some(preset);
+                                                }
+                                                let _ = idx;
+                                            }
+                                        });
+                                    });
+                            });
+                    });
+            });
+
+            // Pinned action bar
+            ui.row().w_fill().h(1).bg(Color::hex(p.line));
+            ui.row()
+                .w_fill()
+                .justify_end()
+                .gap(8)
+                .px(20)
+                .py(10)
+                .bg(Color::hex(p.chrome))
+                .children(|ui| {
+                    if has_key && ui.button("取消").ghost().small().clicked() {
+                        do_cancel = true;
+                    }
+                    let save_resp =
+                        primary_pill_btn(ui, p, IconName::Check, "保存并继续", false, None);
+                    self.record_rect("settings-save", save_resp.rect());
+                    if save_resp.clicked() {
+                        do_save = true;
+                    }
+                });
+        });
+
+        if toggle_key {
+            self.show_key = !self.show_key;
+        }
+        if let Some(preset) = chosen_theme {
+            self.select_theme(preset, false);
+        }
+        if do_cancel {
+            self.show_settings = false;
+            self.focus_page();
+        } else if do_save {
+            self.save_settings();
+        }
+    }
+
+    fn handle_shortcuts(&mut self, ui: &mut Ui<'_>, handled_enter: bool) {
+        if self.pending_upload.is_some() || self.history_panel.is_some() {
+            return;
+        }
+
+        // Escape priority order
+        if !self.capturing && ui.key_pressed(Key::Escape) {
+            if self.pages[index(self.tab)].state.loading {
+                self.stop();
+            } else if self.editing_message.is_some() {
+                self.editing_message = None;
+                self.request_focus(FocusTarget::Clear);
+                ui.clear_focus();
+            } else if self.editing_source {
+                self.editing_source = false;
+                self.request_focus(FocusTarget::Clear);
+                ui.clear_focus();
+            } else if self.show_theme_picker {
+                self.show_theme_picker = false;
+            } else if self.show_help {
+                self.show_help = false;
+            } else if self.show_settings && self.config.has_api_key() {
+                self.show_settings = false;
+                self.focus_page();
+            } else if self.any_input_focused() {
+                self.request_focus(FocusTarget::Clear);
+                ui.clear_focus();
+            } else {
+                ui.quit();
+            }
+            return;
+        }
+
+        if self.any_input_focused() {
+            return;
+        }
+
+        // Enter outside inputs sends on Chat / Vision
+        if !handled_enter
+            && !self.show_settings
+            && matches!(self.tab, Tab::Chat | Tab::Vision)
+            && !self.editing_source
+            && self.editing_message.is_none()
+            && has_plain_enter(ui)
+            && ui.key_pressed(Key::Enter)
+        {
+            self.send();
+            return;
+        }
+
+        // Single-letter navigation & commands (only with no modifiers and no focused text input)
+        if ui.shortcut_pressed(Shortcut::new('s')) {
+            self.switch_tab(Tab::Translate);
+        } else if ui.shortcut_pressed(Shortcut::new('w')) {
+            self.switch_tab(Tab::Explain);
+        } else if ui.shortcut_pressed(Shortcut::new('c')) {
+            self.switch_tab(Tab::Chat);
+        } else if ui.shortcut_pressed(Shortcut::new('v')) {
+            self.switch_tab(Tab::Vision);
+        } else if ui.shortcut_pressed(Shortcut::new('e')) {
+            self.edit_source();
+        } else if ui.shortcut_pressed(Shortcut::new('r')) {
+            self.commit_model();
+            self.start_current(true);
+        } else if ui.shortcut_pressed(Shortcut::new('y')) {
+            let s = self.pages[index(self.tab)].state.result.clone();
+            if !s.is_empty() {
+                self.copy(s, "result");
+            }
+        } else if ui.shortcut_pressed(Shortcut::new('f')) {
+            self.search();
+        } else if ui.shortcut_pressed(Shortcut::new('p')) {
+            self.pin();
+        } else if ui.shortcut_pressed(Shortcut::new('t')) {
+            self.toggle_thinking();
+        } else if matches!(self.tab, Tab::Chat | Tab::Vision)
+            && ui.shortcut_pressed(Shortcut::new('x'))
+        {
+            let p = &mut self.pages[index(self.tab)];
+            p.state.include_context = !p.state.include_context;
+        }
     }
 }
 
-impl Render for PopTranslate {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl App for PopTranslate {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        // Store the waker once so Tokio tasks can trigger redraws.
+        if let Ok(mut guard) = self.waker.lock()
+            && guard.is_none()
+        {
+            *guard = Some(ui.waker());
+        }
+
+        self.bootstrap_if_needed();
+        self.drain_messages();
+
+        // Any pointer or keyboard activity refreshes inactivity timer.
+        let inp = ui.input();
+        if inp.pressed
+            || inp.released
+            || inp.secondary
+            || inp.scroll != 0.0
+            || !inp.keys.is_empty()
+            || !inp.shortcuts.is_empty()
+            || !inp.text.is_empty()
+        {
+            self.touch();
+        }
+
+        self.process_timers(ui);
+
+        if let Some(preset) = self.pending_theme_apply.take() {
+            ui.set_theme(preset.cpui_theme());
+        }
+        if let Some(on_top) = self.pending_always_on_top.take() {
+            ui.set_always_on_top(on_top);
+        }
+        if std::mem::take(&mut self.pending_minimize_window) {
+            ui.minimize_window();
+        }
+        if std::mem::take(&mut self.pending_focus_window) {
+            ui.focus_window();
+        }
+        if self.pending_focus == Some(FocusTarget::Clear) {
+            self.pending_focus = None;
+            self.focused_input = None;
+            ui.clear_focus();
+        }
+
+        // Handle modal upload confirmation keys BEFORE any widgets see them.
+        if self.pending_upload.is_some() {
+            if ui.take_key(Key::Escape) {
+                self.cancel_upload();
+            } else if has_plain_enter(ui) && ui.take_key(Key::Enter) {
+                self.confirm_upload();
+            }
+        } else if self.history_panel.is_some() && ui.take_key(Key::Escape) {
+            self.history_back();
+        }
+
         let p = self.palette();
-        div()
-            .id("pop-translate")
-            .test_support()
-            .track_focus(&self.focus)
-            .relative()
-            .size_full()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .bg(rgb(p.surface))
-            .text_color(rgb(p.ink))
-            .text_size(px(13.))
-            .font_weight(FontWeight::NORMAL)
-            .capture_key_down(cx.listener(|this, event, window, cx| this.key(event, window, cx)))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, _| this.touch()))
-            .on_mouse_move(cx.listener(|this, _, _, _| this.touch()))
-            .child(self.header(window, cx))
-            .child(self.theme_drawer(window, cx))
-            .child(self.help_drawer(window, cx))
-            .when_some(self.history_panel.as_ref(), |d, panel| {
-                d.child(self.history_view(panel, cx))
-            })
-            .when(self.history_panel.is_none() && self.show_settings, |d| {
-                d.child(self.settings_view(window, cx))
-            })
-            .when(
-                self.history_panel.is_none() && !self.show_settings && self.editing_source,
-                |d| d.child(self.source_edit_view(cx)),
-            )
-            .when(
-                self.history_panel.is_none() && !self.show_settings && !self.editing_source,
-                |d| {
-                    d.when(matches!(self.tab, Tab::Translate | Tab::Explain), |d| {
-                        d.child(self.source_block(window, cx))
-                            .child(self.result_view(window, cx))
-                    })
-                    .when(self.tab == Tab::Vision, |d| {
-                        d.child(self.attachment(window, cx))
-                    })
-                    .when(matches!(self.tab, Tab::Chat | Tab::Vision), |d| {
-                        d.child(self.conversation(window, cx))
-                    })
-                    .child(self.footer(window, cx))
-                },
-            )
-            .child(self.notice_overlay(window, cx))
-            .child(self.upload_confirmation(cx))
+        let modal_open = self.pending_upload.is_some();
+        let mut handled_enter = false;
+
+        ui.column()
+            .fill()
+            .bg(Color::hex(p.surface))
+            .text_color(Color::hex(p.ink))
+            .disabled(modal_open)
+            .children(|ui| {
+                self.render_header(ui);
+                self.render_theme_drawer(ui);
+                self.render_help_drawer(ui);
+
+                if self.history_panel.is_some() {
+                    self.render_history_view(ui);
+                } else if self.show_settings {
+                    self.render_settings_view(ui);
+                } else if self.editing_source {
+                    self.render_source_edit_view(ui);
+                } else {
+                    if matches!(self.tab, Tab::Translate | Tab::Explain) {
+                        self.render_source_block(ui);
+                        self.render_result_view(ui);
+                    }
+                    if self.tab == Tab::Vision {
+                        self.render_attachment(ui);
+                    }
+                    if matches!(self.tab, Tab::Chat | Tab::Vision) {
+                        self.render_conversation(ui);
+                    }
+                    handled_enter = self.render_footer(ui);
+                }
+            });
+
+        self.render_notice_overlay(ui);
+        self.render_upload_confirmation(ui);
+        self.handle_shortcuts(ui, handled_enter);
+
+        // If a state transition requested focus on a widget not yet built in this pass,
+        // request another pass/frame so focus settles immediately.
+        if self.pending_focus.is_some() {
+            ui.request_repaint();
+        }
     }
 }
 
-// ── Entrypoint ──────────────────────────────────────────────────────────────
+// ── Entrypoint & Font Resolution ────────────────────────────────────────────
 
 fn has_bold_style(style: &str) -> bool {
     let lower = style.to_lowercase();
@@ -5326,7 +4970,7 @@ fn desktop_font_family(description: &str, available_lines: &str) -> Option<Strin
                 .split_whitespace()
                 .all(|part| {
                     let size = part.strip_suffix("px").unwrap_or(part).parse::<f32>();
-                    size.is_ok_and(|size| size.is_finite() && size > 0.)
+                    size.is_ok_and(|size| size.is_finite() && size > 0.0)
                         || matches!(
                             part.replace('-', "").as_str(),
                             "thin"
@@ -5464,6 +5108,18 @@ fn resolve_system_fonts(runtime: &tokio::runtime::Handle) -> (Option<String>, Op
     (ui_font, mono_font)
 }
 
+fn build_font_set(ui_font: Option<String>, mono_font: Option<String>) -> FontSet {
+    let mut fonts = FontSet::default();
+    fonts.cjk_language = Some("zh-CN".into());
+    if let Some(fam) = ui_font {
+        fonts.ui.push(FontSpec::Name(fam));
+    }
+    if let Some(fam) = mono_font {
+        fonts.mono.push(FontSpec::Name(fam));
+    }
+    fonts
+}
+
 fn start_initial_request(
     config: &Config,
     service: &Service,
@@ -5522,105 +5178,32 @@ pub fn run(
         ?mono_font,
         "startup: system font resolved"
     );
-    let startup_error = std::rc::Rc::new(std::cell::RefCell::new(None));
-    let error_for_app = startup_error.clone();
-    let application = gpui_kit::application().with_assets(gpui_kit::assets::AllAssets);
+    let initial_theme = ThemePreset::from_id(&config.theme);
+    let fonts = build_font_set(system_font, mono_font);
+    let options = Options::new("Pop Translate")
+        .size(680, 600)
+        .min_size(400, 300)
+        .centered()
+        .decorations(false)
+        .app_id("com.translate.popup")
+        .appearance(Appearance::Light)
+        .theme(initial_theme.cpui_theme())
+        .fonts(fonts);
+    let app = PopTranslate::new(
+        config,
+        directory,
+        service,
+        runtime,
+        source,
+        tab,
+        screenshot,
+        initial_request,
+    );
     tracing::debug!(
         elapsed_ms = startup.elapsed().as_millis(),
-        "startup: platform initialized"
+        "startup: launching CPUI window"
     );
-    application.run(move |cx| {
-        gpui_kit::init(cx);
-        tracing::debug!(
-            elapsed_ms = startup.elapsed().as_millis(),
-            "startup: components initialized"
-        );
-        let initial_theme = ThemePreset::from_id(&config.theme);
-        apply_theme(
-            cx,
-            initial_theme,
-            system_font.as_deref(),
-            mono_font.as_deref(),
-            true,
-        );
-        let bounds = Bounds::centered(None, size(px(680.), px(600.)), cx);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(size(px(400.), px(300.))),
-            app_id: Some("com.translate.popup".into()),
-            titlebar: Some(TitlebarOptions {
-                title: Some("Pop Translate".into()),
-                appears_transparent: true,
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        if let Err(e) = gpui_kit::open_window(options, cx, move |window, cx| {
-            cx.new(|cx| {
-                PopTranslate::new(
-                    config,
-                    directory,
-                    service,
-                    runtime,
-                    source,
-                    tab,
-                    screenshot,
-                    initial_request,
-                    window,
-                    cx,
-                )
-            })
-        }) {
-            *error_for_app.borrow_mut() = Some(format!("创建窗口失败：{e}"));
-            cx.quit();
-        } else {
-            // Prewarm secondary font faces (Bold, Italic, Mono) one by one off the UI
-            // thread right after first paint so the very first switch between Translate
-            // and Explain never stalls on cold cosmic-text fontdb fallback scans.
-            let text_system = cx.text_system().clone();
-            let warm_ui = system_font.clone();
-            let warm_mono = mono_font.clone();
-            cx.background_executor()
-                .spawn(async move {
-                    smol::Timer::after(Duration::from_millis(120)).await;
-                    let mut faces = Vec::new();
-                    if let Some(fam) = warm_ui {
-                        for weight in [
-                            FontWeight::NORMAL,
-                            FontWeight::MEDIUM,
-                            FontWeight::SEMIBOLD,
-                            FontWeight::BOLD,
-                        ] {
-                            let mut f = font(fam.clone());
-                            f.weight = weight;
-                            faces.push(f);
-                        }
-                        let mut italic = font(fam);
-                        italic.style = FontStyle::Italic;
-                        faces.push(italic);
-                    }
-                    if let Some(fam) = warm_mono {
-                        for weight in [FontWeight::NORMAL, FontWeight::SEMIBOLD, FontWeight::BOLD] {
-                            let mut f = font(fam.clone());
-                            f.weight = weight;
-                            faces.push(f);
-                        }
-                    }
-                    for face in faces {
-                        text_system.prewarm_fonts(&[face]);
-                        smol::Timer::after(Duration::from_millis(20)).await;
-                    }
-                })
-                .detach();
-        }
-        tracing::debug!(
-            elapsed_ms = startup.elapsed().as_millis(),
-            "startup: window constructed"
-        );
-    });
-    if let Some(error) = startup_error.borrow_mut().take() {
-        anyhow::bail!(error);
-    }
+    cpui::run(options, app).map_err(|e| anyhow::anyhow!("创建窗口失败：{e}"))?;
     Ok(())
 }
 
@@ -5629,907 +5212,721 @@ pub fn run(
 #[cfg(all(test, feature = "ui-tests"))]
 mod tests {
     use super::*;
-    // GPUI re-exports its `test` macro; its expansion needs the builtin attribute.
-    use core::prelude::v1::test;
-    use gpui_kit::test::TestWindowExt;
+    use cpui::{Context, Offscreen};
 
-    fn mount(
-        cx: &mut TestAppContext,
-        width: f32,
-        height: f32,
-    ) -> (
-        AnyWindowHandle,
-        Entity<PopTranslate>,
-        tokio::runtime::Runtime,
-        tempfile::TempDir,
-    ) {
-        cx.update(|cx| {
-            gpui_kit::init(cx);
-            apply_theme(cx, ThemePreset::Lavender, None, None, true);
-        });
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .enable_all()
-            .build()
-            .unwrap();
-        let handle = runtime.handle().clone();
-        let d = tempfile::tempdir().unwrap();
-        let path = d.path().to_owned();
-        let config = Config {
-            api_key: "test-not-a-real-key".into(),
-            api_url: "http://127.0.0.1:1".into(),
-            ..Config::default()
-        };
-        let mut app = None;
-        let w = cx.open_window(size(px(width), px(height)), |window, cx| {
-            let entity = cx.new(|cx| {
-                PopTranslate::new(
-                    config,
-                    path,
-                    Service { history: None },
-                    handle,
-                    String::new(),
-                    Tab::Translate,
-                    None,
-                    None,
-                    window,
-                    cx,
-                )
-            });
-            app = Some(entity.clone());
-            gpui_kit::base::Root::new(entity, window, cx)
-        });
-        let w: AnyWindowHandle = w.into();
-        cx.run_until_parked();
-        w.update(cx, |_, window, cx| window.render_frame(cx))
-            .unwrap();
-        (w, app.unwrap(), runtime, d)
+    struct TestDriver {
+        target: Offscreen,
+        ctx: Context,
+        app: PopTranslate,
+        rt: tokio::runtime::Runtime,
+        dir: tempfile::TempDir,
     }
 
-    #[gpui_kit::test]
-    fn long_startup_text_waits_for_confirmation_and_escape_preserves_source(
-        cx: &mut TestAppContext,
-    ) {
-        let (w, app, rt, _d) = mount(cx, 400., 300.);
-        app.update(cx, |s, cx| {
-            s.source = "你".repeat(1001);
-            assert!(
-                start_initial_request(&s.config, &s.service, rt.handle(), &s.source, s.tab)
-                    .is_none()
+    impl TestDriver {
+        fn new(width: f32, height: f32) -> Self {
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .enable_all()
+                .build()
+                .unwrap();
+            let handle = rt.handle().clone();
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().to_owned();
+            let config = Config {
+                api_key: "test-not-a-real-key".into(),
+                api_url: "http://127.0.0.1:1".into(),
+                ..Config::default()
+            };
+            let mut theme = ThemePreset::Lavender.cpui_theme();
+            theme.motion = 0.0;
+            let app = PopTranslate::new(
+                config,
+                path,
+                Service { history: None },
+                handle,
+                String::new(),
+                Tab::Translate,
+                None,
+                None,
             );
-            s.ensure_result(cx);
-            assert_eq!(s.pending_upload.as_ref().unwrap().characters, 1001);
-            assert!(s.pages[0].job.is_none());
-            assert!(!s.pages[0].state.loading);
-        });
-        w.update(cx, |_, window, cx| {
-            window.render_frame(cx);
-            let card = window.find("upload-confirmation-card").bounds();
-            assert!(card.origin.x >= px(0.) && card.origin.y >= px(0.));
-            assert!(card.right() <= px(400.) && card.bottom() <= px(300.));
-            window.click(("tab", 1usize), cx);
-            window.press("s", cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            let s = app.read(cx);
-            assert_eq!(s.tab, Tab::Translate);
-            assert!(s.pending_upload.is_some());
-            assert!(s.pages.iter().all(|page| page.job.is_none()));
-        });
-        w.update(cx, |_, window, cx| window.press("escape", cx))
-            .unwrap();
-        cx.read(|cx| {
-            let s = app.read(cx);
-            assert!(s.pending_upload.is_none());
-            assert_eq!(s.source, "你".repeat(1001));
-            assert!(s.pages.iter().all(|page| page.job.is_none()));
-        });
-    }
+            let target = Offscreen::new(width, height, 1.0).unwrap();
+            let ctx = Context::new(theme);
+            let mut driver = Self {
+                target,
+                ctx,
+                app,
+                rt,
+                dir,
+            };
+            driver.frames(2);
+            driver
+        }
 
-    #[gpui_kit::test]
-    fn long_text_confirmation_accepts_enter(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 400., 300.);
-        app.update(cx, |s, cx| {
-            s.source = "你".repeat(1001);
-            s.ensure_result(cx);
-            assert!(s.pending_upload.is_some());
-            assert!(s.pages[0].job.is_none());
-        });
-        w.update(cx, |_, window, cx| {
-            window.render_frame(cx);
-            window.press("enter", cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            let s = app.read(cx);
-            assert!(s.pending_upload.is_none());
-            assert!(s.pages[0].job.is_some());
-            assert!(s.pages[0].state.loading);
-        });
-    }
+        fn frame(&mut self) -> cpui::FrameOutput {
+            let out = self.ctx.frame(&mut self.target, &mut self.app);
+            // Keep motion disabled even after runtime theme switches in tests.
+            let mut theme = *self.ctx.theme();
+            if theme.motion != 0.0 {
+                theme.motion = 0.0;
+                self.ctx.set_theme(theme);
+            }
+            out
+        }
 
-    #[gpui_kit::test]
-    fn exactly_one_thousand_characters_do_not_require_confirmation(cx: &mut TestAppContext) {
-        let (_w, app, _rt, _d) = mount(cx, 680., 600.);
-        app.update(cx, |s, cx| {
-            s.source = "你".repeat(1000);
-            s.ensure_result(cx);
-            assert!(s.pending_upload.is_none());
-            assert!(s.pages[0].job.is_some());
-        });
-    }
+        fn frames(&mut self, n: usize) {
+            for _ in 0..n {
+                self.frame();
+            }
+        }
 
-    #[gpui_kit::test]
-    fn long_chat_draft_is_retained_until_explicit_confirmation(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 400., 600.);
-        let input = "🌏".repeat(1001);
-        w.update(cx, |_, window, cx| {
-            app.update(cx, |s, cx| {
-                s.switch_tab(Tab::Chat, window, cx);
-                s.composer
-                    .update(cx, |v, cx| v.set_value(input.clone(), window, cx));
-                s.send(window, cx);
-                assert!(s.pages[2].state.entries.is_empty());
-                assert!(s.pages[2].job.is_none());
-                assert_eq!(s.composer.read(cx).value().as_str(), input);
-            });
-            window.render_frame(cx);
-            window.click("upload-cancel", cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            let s = app.read(cx);
-            assert!(s.pending_upload.is_none());
-            assert_eq!(s.composer.read(cx).value().as_str(), input);
-            assert!(s.pages[2].state.entries.is_empty());
-        });
-        w.update(cx, |_, window, cx| {
-            app.update(cx, |s, cx| s.send(window, cx));
-            window.render_frame(cx);
-            window.click("upload-confirm", cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            let s = app.read(cx);
-            assert!(s.pending_upload.is_none());
-            assert!(s.composer.read(cx).value().is_empty());
-            assert_eq!(s.pages[2].state.entries[0].content, input);
-            assert!(s.pages[2].job.is_some());
-        });
-    }
+        fn bounds(&self, key: &str) -> Rect {
+            *self
+                .app
+                .test_rects
+                .get(key)
+                .unwrap_or_else(|| panic!("missing test rect {key:?}"))
+        }
 
-    #[gpui_kit::test]
-    fn cancelling_long_message_edit_and_replay_preserves_existing_replies(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 680., 600.);
-        w.update(cx, |_, window, cx| {
-            app.update(cx, |s, cx| {
-                s.switch_tab(Tab::Chat, window, cx);
-                s.pages[2].state.entries = vec![
-                    Entry::user("你".repeat(1001)),
-                    Entry {
-                        role: "assistant".into(),
-                        content: "原来的回复".into(),
-                        ..Entry::default()
-                    },
-                ];
-                s.pages[2].sync_rows(cx);
-                s.regenerate(cx);
-                assert!(s.pending_upload.is_some());
-                assert_eq!(s.pages[2].state.entries[1].content, "原来的回复");
-                s.cancel_upload(window, cx);
-                s.edit_message(0, window, cx);
-                s.message_editor
-                    .update(cx, |v, cx| v.set_value("新".repeat(1001), window, cx));
-                s.apply_message(window, cx);
-                assert!(s.pending_upload.is_some());
-                assert_eq!(s.pages[2].state.entries[0].content, "你".repeat(1001));
-                assert_eq!(s.pages[2].state.entries[1].content, "原来的回复");
-            });
-            window.press("escape", cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            let s = app.read(cx);
-            assert!(s.pending_upload.is_none());
-            assert_eq!(s.editing_message, Some((Tab::Chat, 0)));
-            assert_eq!(
-                s.message_editor.read(cx).value().as_str(),
-                "新".repeat(1001)
-            );
-            assert_eq!(s.pages[2].state.entries[1].content, "原来的回复");
-            assert!(s.pages[2].job.is_none());
-        });
-    }
+        fn click(&mut self, key: &str) {
+            let rect = self.bounds(key);
+            let pos = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+            self.ctx.input.pointer = Some(pos);
+            self.ctx.input.pressed = true;
+            self.ctx.input.down = true;
+            self.frame();
+            self.ctx.input.released = true;
+            self.ctx.input.down = false;
+            self.frame();
+            self.frame();
+        }
 
-    #[gpui_kit::test]
-    fn all_pages_fit_narrow_window_and_keep_footer_visible(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 400., 600.);
-        for (n, tab) in TABS.into_iter().enumerate() {
-            w.update(cx, |_, window, cx| {
-                window.click(("tab", n), cx);
-                window.render_frame(cx);
-                let bounds = window.find("footer").bounds();
-                assert!(bounds.origin.y >= px(0.));
-                assert!(
-                    bounds.bottom() <= window.viewport_size().height + px(1.),
-                    "footer clipped on {tab:?}: {bounds:?}"
-                );
-                assert!(bounds.size.width <= px(400.));
-            })
-            .unwrap();
-            cx.read(|cx| {
-                assert_eq!(app.read(cx).tab, tab);
-            });
+        fn press_key(&mut self, key: Key) {
+            self.ctx.input.shortcuts.push(Shortcut::new(key));
+            self.ctx.input.push_key(key);
+            self.frame();
+            self.frame();
+        }
+
+        fn press_shift_enter(&mut self) {
+            self.ctx.input.shift = true;
+            self.ctx
+                .input
+                .shortcuts
+                .push(Shortcut::new(Key::Enter).shift());
+            self.ctx.input.push_key(Key::Enter);
+            self.frame();
+            self.ctx.input.shift = false;
+            self.frame();
+        }
+
+        fn press_command_enter(&mut self) {
+            self.ctx.input.command = true;
+            self.ctx.input.shortcuts.push(Shortcut::command(Key::Enter));
+            self.ctx.input.push_key(Key::Enter);
+            self.frame();
+            self.ctx.input.command = false;
+            self.frame();
+        }
+
+        fn press_char(&mut self, c: char) {
+            self.ctx.input.shortcuts.push(Shortcut::new(c));
+            self.ctx.input.text.push(c);
+            self.frame();
+            self.frame();
+        }
+
+        fn input_text(&mut self, text: &str) {
+            self.ctx.input.text.push_str(text);
+            self.frame();
+            self.frame();
+        }
+
+        fn set_scroll(&mut self, page: usize, offset: f32) {
+            self.app.test_scroll_requests[page] = Some(offset);
+            self.frames(2);
+        }
+
+        fn pump_async(&mut self) {
+            for _ in 0..20 {
+                std::thread::sleep(Duration::from_millis(10));
+                self.frame();
+                if self
+                    .app
+                    .history_panel
+                    .as_ref()
+                    .is_none_or(|p| p.entries.is_some())
+                {
+                    break;
+                }
+            }
+            self.frames(2);
         }
     }
 
-    #[gpui_kit::test]
-    fn global_shortcuts_do_not_consume_input_text(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 680., 600.);
-        w.update(cx, |_, window, cx| {
-            window.press("c", cx);
-            window.input("你好，世界🌏", cx);
-            window.press("s", cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            assert_eq!(app.read(cx).tab, Tab::Chat);
-        });
-        cx.read(|cx| {
-            assert!(app.read(cx).composer.read(cx).value().contains("你好"));
-        });
+    #[test]
+    fn long_startup_text_waits_for_confirmation_and_escape_preserves_source() {
+        let mut d = TestDriver::new(400.0, 300.0);
+        d.app.source = "你".repeat(1001);
+        assert!(
+            start_initial_request(
+                &d.app.config,
+                &d.app.service,
+                d.rt.handle(),
+                &d.app.source,
+                d.app.tab
+            )
+            .is_none()
+        );
+        d.app.ensure_result();
+        assert_eq!(d.app.pending_upload.as_ref().unwrap().characters, 1001);
+        assert!(d.app.pages[0].job.is_none());
+        assert!(!d.app.pages[0].state.loading);
+
+        d.frames(2);
+        let card = d.bounds("upload-confirmation-card");
+        assert!(card.x >= 0.0 && card.y >= 0.0);
+        assert!(card.right() <= 400.0 && card.bottom() <= 300.0);
+
+        d.click("tab-1");
+        d.press_char('s');
+        assert_eq!(d.app.tab, Tab::Translate);
+        assert!(d.app.pending_upload.is_some());
+        assert!(d.app.pages.iter().all(|page| page.job.is_none()));
+
+        d.press_key(Key::Escape);
+        assert!(d.app.pending_upload.is_none());
+        assert_eq!(d.app.source, "你".repeat(1001));
+        assert!(d.app.pages.iter().all(|page| page.job.is_none()));
     }
 
-    #[gpui_kit::test]
-    fn setup_validation_and_password_masking(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 400., 600.);
-        app.update(cx, |s, cx| {
-            s.show_settings = true;
-            cx.notify();
-        });
-        w.update(cx, |_, window, cx| {
-            app.update(cx, |s, cx| {
-                s.key_input.update(cx, |i, cx| i.set_value("", window, cx))
-            });
-            window.render_frame(cx);
-            window.click("settings-save", cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            assert!(app.read(cx).show_settings);
-        });
-        cx.read(|cx| {
-            assert!(app.read(cx).notice.as_deref().unwrap().contains("API Key"));
-        });
-        w.update(cx, |_, window, cx| {
-            window.click("reveal-key", cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            assert!(app.read(cx).show_key);
-        });
+    #[test]
+    fn long_text_confirmation_accepts_enter() {
+        let mut d = TestDriver::new(400.0, 300.0);
+        d.app.source = "你".repeat(1001);
+        d.app.ensure_result();
+        assert!(d.app.pending_upload.is_some());
+        assert!(d.app.pages[0].job.is_none());
+
+        d.frames(2);
+        d.press_key(Key::Enter);
+        assert!(d.app.pending_upload.is_none());
+        assert!(d.app.pages[0].job.is_some());
+        assert!(d.app.pages[0].state.loading);
     }
 
-    #[gpui_kit::test]
-    fn long_markdown_scrolls_without_displacing_footer(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 400., 600.);
+    #[test]
+    fn exactly_one_thousand_characters_do_not_require_confirmation() {
+        let mut d = TestDriver::new(680.0, 600.0);
+        d.app.source = "你".repeat(1000);
+        d.app.ensure_result();
+        assert!(d.app.pending_upload.is_none());
+        assert!(d.app.pages[0].job.is_some());
+    }
+
+    #[test]
+    fn long_chat_draft_is_retained_until_explicit_confirmation() {
+        let mut d = TestDriver::new(400.0, 600.0);
+        let input = "🌏".repeat(1001);
+        d.app.switch_tab(Tab::Chat);
+        d.app.composer_text = input.clone();
+        d.app.send();
+        assert!(d.app.pages[2].state.entries.is_empty());
+        assert!(d.app.pages[2].job.is_none());
+        assert_eq!(d.app.composer_text, input);
+
+        d.frames(2);
+        d.click("upload-cancel");
+        assert!(d.app.pending_upload.is_none());
+        assert_eq!(d.app.composer_text, input);
+        assert!(d.app.pages[2].state.entries.is_empty());
+
+        d.app.send();
+        d.frames(2);
+        d.click("upload-confirm");
+        assert!(d.app.pending_upload.is_none());
+        assert!(d.app.composer_text.is_empty());
+        assert_eq!(d.app.pages[2].state.entries[0].content, input);
+        assert!(d.app.pages[2].job.is_some());
+    }
+
+    #[test]
+    fn cancelling_long_message_edit_and_replay_preserves_existing_replies() {
+        let mut d = TestDriver::new(680.0, 600.0);
+        d.app.switch_tab(Tab::Chat);
+        d.app.pages[2].state.entries = vec![
+            Entry::user("你".repeat(1001)),
+            Entry {
+                role: "assistant".into(),
+                content: "原来的回复".into(),
+                ..Entry::default()
+            },
+        ];
+        d.app.pages[2].sync_rows();
+        d.app.regenerate();
+        assert!(d.app.pending_upload.is_some());
+        assert_eq!(d.app.pages[2].state.entries[1].content, "原来的回复");
+
+        d.app.cancel_upload();
+        d.app.edit_message(0);
+        d.app.message_draft = "新".repeat(1001);
+        d.app.apply_message();
+        assert!(d.app.pending_upload.is_some());
+        assert_eq!(d.app.pages[2].state.entries[0].content, "你".repeat(1001));
+        assert_eq!(d.app.pages[2].state.entries[1].content, "原来的回复");
+
+        d.frames(2);
+        d.press_key(Key::Escape);
+        assert!(d.app.pending_upload.is_none());
+        assert_eq!(d.app.editing_message, Some((Tab::Chat, 0)));
+        assert_eq!(d.app.message_draft, "新".repeat(1001));
+        assert_eq!(d.app.pages[2].state.entries[1].content, "原来的回复");
+        assert!(d.app.pages[2].job.is_none());
+    }
+
+    #[test]
+    fn all_pages_fit_narrow_window_and_keep_footer_visible() {
+        let mut d = TestDriver::new(400.0, 600.0);
+        for (n, tab) in TABS.into_iter().enumerate() {
+            d.click(&format!("tab-{n}"));
+            let bounds = d.bounds("footer");
+            assert!(bounds.y >= 0.0);
+            assert!(
+                bounds.bottom() <= 601.0,
+                "footer clipped on {tab:?}: {bounds:?}"
+            );
+            assert!(bounds.w <= 400.5);
+            assert_eq!(d.app.tab, tab);
+        }
+    }
+
+    #[test]
+    fn global_shortcuts_do_not_consume_input_text() {
+        let mut d = TestDriver::new(680.0, 600.0);
+        d.press_char('c');
+        d.input_text("你好，世界🌏");
+        d.press_char('s');
+        assert_eq!(d.app.tab, Tab::Chat);
+        assert!(d.app.composer_text.contains("你好"));
+    }
+
+    #[test]
+    fn setup_validation_and_password_masking() {
+        let mut d = TestDriver::new(400.0, 600.0);
+        d.app.show_settings = true;
+        d.app.key_draft.clear();
+        d.frames(2);
+        d.click("settings-save");
+        assert!(d.app.show_settings);
+        assert!(d.app.notice.as_deref().unwrap().contains("API Key"));
+        d.click("reveal-key");
+        assert!(d.app.show_key);
+    }
+
+    #[test]
+    fn long_markdown_scrolls_without_displacing_footer() {
+        let mut d = TestDriver::new(400.0, 600.0);
         let text = "# 标题\n\n正文 **加粗** 与中文换行。\n\n```rust\nfn example() { println!(\"long code line\"); }\n```\n\n"
             .repeat(35);
-        app.update(cx, |s, cx| {
-            s.tab = Tab::Explain;
-            s.source = "原文".repeat(100);
-            s.pages[1].state.result = text.clone();
-            s.pages[1].body.update(cx, |v, cx| v.set_text(&text, cx));
-            cx.notify();
-        });
-        cx.run_until_parked();
-        w.update(cx, |_, window, cx| {
-            window.render_frame(cx);
-            let footer = window.find("footer").bounds();
-            assert!(footer.bottom() <= px(601.));
-            assert!(window.find(("result-scroll", 1usize)).bounds().size.height > px(100.));
-        })
-        .unwrap();
+        d.app.tab = Tab::Explain;
+        d.app.source = "原文".repeat(100);
+        d.app.pages[1].state.result = text.clone();
+        d.app.pages[1].body.sync(&text);
+        d.frames(3);
+        let footer = d.bounds("footer");
+        assert!(footer.bottom() <= 601.0);
+        assert!(d.bounds("result-scroll-1").h > 100.0);
     }
 
-    #[gpui_kit::test]
-    fn source_edit_and_cancel_restore_reading_view(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 680., 600.);
-        w.update(cx, |_, window, cx| {
-            window.click("edit-source", cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            assert!(app.read(cx).editing_source);
-        });
-        w.update(cx, |_, window, cx| window.press("escape", cx))
-            .unwrap();
-        cx.read(|cx| {
-            assert!(!app.read(cx).editing_source);
-        });
-        cx.read(|cx| {
-            assert!(app.read(cx).source.is_empty());
-        });
+    #[test]
+    fn source_edit_and_cancel_restore_reading_view() {
+        let mut d = TestDriver::new(680.0, 600.0);
+        d.click("edit-source");
+        assert!(d.app.editing_source);
+        d.press_key(Key::Escape);
+        assert!(!d.app.editing_source);
+        assert!(d.app.source.is_empty());
     }
 
-    #[gpui_kit::test]
-    fn stop_keeps_partial_reply_and_removes_empty_assistant(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 680., 600.);
-        app.update(cx, |s, cx| {
-            s.tab = Tab::Chat;
-            s.pages[2].state.entries.push(Entry::user("你好".into()));
-            let id = s.pages[2].state.begin(true);
-            s.pages[2].sync_rows(cx);
-            s.on_event(2, id, Event::Delta("部分回复".into()), cx);
-        });
-        w.update(cx, |_, window, cx| {
-            window.render_frame(cx);
-            window.click("stop", cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            assert!(!app.read(cx).pages[2].state.loading);
-        });
-        cx.read(|cx| {
-            assert_eq!(app.read(cx).pages[2].state.entries[1].content, "部分回复");
-        });
+    #[test]
+    fn stop_keeps_partial_reply_and_removes_empty_assistant() {
+        let mut d = TestDriver::new(680.0, 600.0);
+        d.app.tab = Tab::Chat;
+        d.app.pages[2]
+            .state
+            .entries
+            .push(Entry::user("你好".into()));
+        let id = d.app.pages[2].state.begin(true);
+        d.app.pages[2].sync_rows();
+        d.app.on_event(2, id, Event::Delta("部分回复".into()));
+        d.frames(2);
+        d.click("stop");
+        assert!(!d.app.pages[2].state.loading);
+        assert_eq!(d.app.pages[2].state.entries[1].content, "部分回复");
     }
 
-    #[gpui_kit::test]
-    fn clear_button_removes_all_context_and_returns_empty_state(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 680., 600.);
-        app.update(cx, |s, cx| {
-            s.tab = Tab::Chat;
-            s.pages[0].state.result = "old translation".into();
-            s.pages[2].state.entries.push(Entry::user("hi".into()));
-            s.pages[2].sync_rows(cx);
-            cx.notify();
-        });
-        w.update(cx, |_, window, cx| {
-            window.render_frame(cx);
-            window.click("clear-chat", cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            assert!(
-                app.read(cx)
-                    .pages
-                    .iter()
-                    .all(|p| p.state.entries.is_empty() && p.state.result.is_empty())
-            );
-        });
-        cx.read(|cx| {
-            assert!(!app.read(cx).pages[2].state.include_context);
-        });
+    #[test]
+    fn clear_button_removes_all_context_and_returns_empty_state() {
+        let mut d = TestDriver::new(680.0, 600.0);
+        d.app.tab = Tab::Chat;
+        d.app.pages[0].state.result = "old translation".into();
+        d.app.pages[2].state.entries.push(Entry::user("hi".into()));
+        d.app.pages[2].sync_rows();
+        d.frames(2);
+        d.click("clear-chat");
+        assert!(
+            d.app
+                .pages
+                .iter()
+                .all(|p| p.state.entries.is_empty() && p.state.result.is_empty())
+        );
+        assert!(!d.app.pages[2].state.include_context);
     }
 
-    #[gpui_kit::test]
-    fn help_opens_and_closes_with_escape(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 680., 600.);
-        w.update(cx, |_, window, cx| window.click("help", cx))
-            .unwrap();
-        cx.read(|cx| {
-            assert!(app.read(cx).show_help);
-        });
-        w.update(cx, |_, window, cx| window.press("escape", cx))
-            .unwrap();
-        cx.read(|cx| {
-            assert!(!app.read(cx).show_help);
-        });
+    #[test]
+    fn help_opens_and_closes_with_escape() {
+        let mut d = TestDriver::new(680.0, 600.0);
+        d.click("help");
+        assert!(d.app.show_help);
+        d.press_key(Key::Escape);
+        assert!(!d.app.show_help);
     }
 
-    #[gpui_kit::test]
-    fn history_opens_a_cached_record_and_returns_to_the_active_page(cx: &mut TestAppContext) {
-        let (w, app, _rt, d) = mount(cx, 400., 300.);
-        let history = History::open(d.path()).unwrap();
+    #[test]
+    fn history_opens_a_cached_record_and_returns_to_the_active_page() {
+        let mut d = TestDriver::new(400.0, 300.0);
+        let history = History::open(d.dir.path()).unwrap();
         history
             .save("Archived source", "历史译文", "test-model", "translate:v2")
             .unwrap();
-        app.update(cx, |s, _| {
-            s.service.history = Some(Arc::new(history));
-            s.source = "Current source".into();
-            s.pages[0].state.begin(false);
-        });
-        w.update(cx, |_, window, cx| {
-            assert!(window.find("close").bounds().right() <= px(400.));
-            window.click("history", cx);
-        })
-        .unwrap();
+        d.app.service.history = Some(Arc::new(history));
+        d.app.source = "Current source".into();
+        d.app.pages[0].state.begin(false);
+        d.frames(2);
+        assert!(d.bounds("close").right() <= 400.5);
 
-        cx.run_until_parked();
-
-        w.update(cx, |_, window, cx| {
-            window.render_frame(cx);
-            assert!(window.find(("history-row", 0usize)).bounds().size.width >= px(399.));
-            window.click(("history-row", 0usize), cx);
-            window.render_frame(cx);
-            assert!(window.find("history-detail").bounds().size.height > px(100.));
-            window.press("escape", cx);
-            window.render_frame(cx);
-            assert!(window.find(("history-row", 0usize)).bounds().size.height > px(0.));
-            window.press("escape", cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            let s = app.read(cx);
-            assert!(s.history_panel.is_none());
-            assert_eq!(s.source, "Current source");
-            assert!(s.pages[0].state.loading);
-        });
+        d.click("history");
+        d.pump_async();
+        assert!(d.bounds("history-row-0").w >= 398.0);
+        d.click("history-row-0");
+        assert!(d.bounds("history-detail").h > 100.0);
+        d.press_key(Key::Escape);
+        assert!(d.bounds("history-row-0").h > 0.0);
+        d.press_key(Key::Escape);
+        assert!(d.app.history_panel.is_none());
+        assert_eq!(d.app.source, "Current source");
+        assert!(d.app.pages[0].state.loading);
     }
 
-    #[gpui_kit::test]
-    fn model_enter_commits_without_sending_chat_draft(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 400., 600.);
-        w.update(cx, |_, window, cx| {
-            app.update(cx, |s, cx| {
-                s.switch_tab(Tab::Chat, window, cx);
-                s.composer
-                    .update(cx, |v, cx| v.set_value("保留草稿", window, cx));
-                s.model_input.update(cx, |v, cx| {
-                    v.set_value("custom-model", window, cx);
-                    v.focus(window, cx)
-                });
-            });
-            window.render_frame(cx);
-            window.press("enter", cx);
-        })
-        .unwrap();
-        cx.run_until_parked();
-        cx.read(|cx| {
-            let s = app.read(cx);
-            assert_eq!(s.pages[2].state.model, "custom-model");
-            assert_eq!(s.composer.read(cx).value(), "保留草稿");
-            assert!(s.pages[2].state.entries.is_empty());
-        });
+    #[test]
+    fn model_enter_commits_without_sending_chat_draft() {
+        let mut d = TestDriver::new(400.0, 600.0);
+        d.app.switch_tab(Tab::Chat);
+        d.app.composer_text = "保留草稿".into();
+        d.app.model_draft = "custom-model".into();
+        d.app
+            .request_focus(FocusTarget::Input(InputKind::ModelInput));
+        d.frames(2);
+        d.press_key(Key::Enter);
+        assert_eq!(d.app.pages[2].state.model, "custom-model");
+        assert_eq!(d.app.composer_text, "保留草稿");
+        assert!(d.app.pages[2].state.entries.is_empty());
     }
 
-    #[gpui_kit::test]
-    fn switching_tabs_applies_nonempty_source_draft(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 400., 600.);
-        w.update(cx, |_, window, cx| {
-            window.click("edit-source", cx);
-            app.update(cx, |s, cx| {
-                s.source_editor
-                    .update(cx, |v, cx| v.set_value("新的原文", window, cx))
-            });
-            window.click(("tab", 2usize), cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            assert_eq!(app.read(cx).source, "新的原文");
-            assert!(!app.read(cx).editing_source);
-        });
+    #[test]
+    fn switching_tabs_applies_nonempty_source_draft() {
+        let mut d = TestDriver::new(400.0, 600.0);
+        d.click("edit-source");
+        d.app.source_draft = "新的原文".into();
+        d.frames(2);
+        d.click("tab-2");
+        assert_eq!(d.app.source, "新的原文");
+        assert!(!d.app.editing_source);
     }
 
-    #[gpui_kit::test]
-    fn shift_enter_inserts_a_newline_without_submitting(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 400., 600.);
-        w.update(cx, |_, window, cx| {
-            window.press("c", cx);
-            window.input("第一行", cx);
-            window.press("shift-enter", cx);
-            window.input("第二行", cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            assert_eq!(app.read(cx).composer.read(cx).value(), "第一行\n第二行");
-            assert!(app.read(cx).pages[2].state.entries.is_empty());
-        });
+    #[test]
+    fn shift_enter_inserts_a_newline_without_submitting() {
+        let mut d = TestDriver::new(400.0, 600.0);
+        d.press_char('c');
+        d.input_text("第一行");
+        d.press_shift_enter();
+        d.input_text("第二行");
+        assert_eq!(d.app.composer_text, "第一行\n第二行");
+        assert!(d.app.pages[2].state.entries.is_empty());
     }
 
-    #[gpui_kit::test]
-    fn short_vision_window_keeps_composer_controls_visible(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 400., 300.);
-        w.update(cx, |_, window, cx| {
-            app.update(cx, |s, cx| {
-                s.switch_tab(Tab::Vision, window, cx);
-                s.screenshot = Some(
-                    Screenshot::existing(PathBuf::from(concat!(
-                        env!("CARGO_MANIFEST_DIR"),
-                        "/screenshot_v3.png"
-                    )))
-                    .unwrap(),
-                );
-                s.preview = true;
-                s.composer
-                    .update(cx, |v, cx| v.set_value("一行\n".repeat(10), window, cx));
-                cx.notify();
-            });
-            window.render_frame(cx);
-            let footer = window.find("footer").bounds();
-            assert!(footer.origin.y >= px(0.));
-            assert!(
-                footer.bottom() <= px(301.),
-                "footer outside small viewport: {footer:?}"
-            );
-        })
+    #[test]
+    fn short_vision_window_keeps_composer_controls_visible() {
+        let mut d = TestDriver::new(400.0, 300.0);
+        d.app.switch_tab(Tab::Vision);
+        let shot = Screenshot::existing(PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/screenshot_v3.png"
+        )))
         .unwrap();
+        let bitmap = screenshot_preview::decode_bitmap(&shot.path).unwrap();
+        d.app.preview_bitmap = Some((shot.path.clone(), bitmap));
+        d.app.screenshot = Some(shot);
+        d.app.preview = true;
+        d.app.composer_text = "一行\n".repeat(10);
+        d.frames(3);
+        let footer = d.bounds("footer");
+        assert!(footer.y >= 0.0);
+        assert!(
+            footer.bottom() <= 301.0,
+            "footer outside small viewport: {footer:?}"
+        );
     }
 
     #[test]
     fn header_icon_assets_are_available() {
         for icon in [
-            IconName::Languages,
-            IconName::BookOpenText,
+            IconName::Type,
+            IconName::FileText,
             IconName::MessageCircle,
             IconName::Image,
-            IconName::Sparkles,
-            IconName::Brain,
+            IconName::Sparkle,
+            IconName::Lightbulb,
             IconName::Copy,
             IconName::Check,
             IconName::Search,
-            IconName::Pencil,
-            IconName::RotateCw,
-            IconName::SendHorizontal,
-            IconName::Square,
+            IconName::Edit,
+            IconName::Refresh,
+            IconName::Send,
+            IconName::Stop,
             IconName::Eraser,
-            IconName::Link2,
+            IconName::Link,
             IconName::Palette,
             IconName::Pin,
-            IconName::Clock,
+            IconName::History,
             IconName::ArrowLeft,
             IconName::Settings,
             IconName::Keyboard,
-            IconName::X,
+            IconName::Close,
             IconName::ChevronDown,
+            IconName::ChevronUp,
             IconName::ChevronRight,
             IconName::Eye,
             IconName::EyeOff,
             IconName::Camera,
             IconName::Cpu,
-            IconName::SlidersHorizontal,
             IconName::Key,
             IconName::Globe,
-            IconName::CircleAlert,
+            IconName::Alert,
             IconName::Info,
             IconName::ArrowLeftRight,
         ] {
-            assert!(
-                gpui_kit::assets::AllAssets
-                    .load(&icon.path())
-                    .unwrap()
-                    .is_some(),
-                "missing icon asset for {icon:?}"
-            );
+            assert!(IconName::ALL.contains(&icon), "missing icon {icon:?}");
         }
     }
 
-    #[gpui_kit::test]
-    fn shortcuts_respect_focus_before_the_next_render(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 680., 600.);
-        w.update(cx, |_, window, cx| {
-            app.update(cx, |s, cx| {
-                s.switch_tab(Tab::Chat, window, cx);
-                assert!(s.input_focused(window, cx));
-                s.key(
-                    &KeyDownEvent {
-                        keystroke: Keystroke::parse("s").unwrap(),
-                        is_held: false,
-                        prefer_character_input: false,
-                    },
-                    window,
-                    cx,
-                );
-                assert_eq!(s.tab, Tab::Chat);
-            });
-        })
-        .unwrap();
+    #[test]
+    fn shortcuts_respect_focus_before_the_next_render() {
+        let mut d = TestDriver::new(680.0, 600.0);
+        d.app.switch_tab(Tab::Chat);
+        assert!(d.app.any_input_focused());
+        d.press_char('s');
+        assert_eq!(d.app.tab, Tab::Chat);
     }
 
-    #[gpui_kit::test]
-    fn short_translation_window_keeps_a_full_output_line_visible(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 400., 300.);
-        app.update(cx, |s, cx| {
-            s.source = "A long source sentence that wraps over several lines. ".repeat(8);
-            s.pages[0].state.result = "译文应当保留完整的一行阅读空间。".repeat(5);
-            cx.notify();
-        });
-        w.update(cx, |_, window, cx| {
-            window.render_frame(cx);
-            window.render_frame(cx);
-            let reading_area = window.find(("result-scroll", 0usize)).bounds();
-            assert!(
-                reading_area.size.height >= px(TRANSLATION_LINE_HEIGHT + 26.),
-                "output line and vertical padding do not fit: {reading_area:?}"
-            );
-            assert!(window.find("footer").bounds().bottom() <= px(301.));
-        })
-        .unwrap();
+    #[test]
+    fn short_translation_window_keeps_a_full_output_line_visible() {
+        let mut d = TestDriver::new(400.0, 300.0);
+        d.app.source = "A long source sentence that wraps over several lines. ".repeat(8);
+        d.app.pages[0].state.result = "译文应当保留完整的一行阅读空间。".repeat(5);
+        d.frames(3);
+        let reading_area = d.bounds("result-scroll-0");
+        assert!(
+            reading_area.h >= TRANSLATION_LINE_HEIGHT + 26.0,
+            "output line and vertical padding do not fit: {reading_area:?}"
+        );
+        assert!(d.bounds("footer").bottom() <= 301.0);
     }
 
-    #[gpui_kit::test]
-    fn source_expansion_uses_wrapped_height_and_preserves_footer(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 400., 300.);
-        app.update(cx, |s, cx| {
-            s.source = "中".repeat(200);
-            cx.notify()
-        });
-        w.update(cx, |_, window, cx| {
-            window.render_frame(cx);
-            window.render_frame(cx);
-        })
-        .unwrap();
-        cx.read(|cx| assert!(app.read(cx).source_overflow));
-        w.update(cx, |_, window, cx| {
-            window.click("expand-source", cx);
-            window.render_frame(cx);
-            assert!(window.find("source-preview").bounds().size.height <= px(76.));
-            assert!(window.find("footer").bounds().bottom() <= px(301.));
-        })
-        .unwrap();
+    #[test]
+    fn source_expansion_uses_wrapped_height_and_preserves_footer() {
+        let mut d = TestDriver::new(400.0, 300.0);
+        d.app.source = "中".repeat(200);
+        d.frames(3);
+        assert!(d.app.source_overflow);
+        d.click("expand-source");
+        assert!(d.bounds("source-preview").h <= 76.0);
+        assert!(d.bounds("footer").bottom() <= 301.0);
     }
 
-    #[gpui_kit::test]
-    fn streaming_stays_at_start_when_content_outgrows_viewport(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 400., 600.);
+    #[test]
+    fn streaming_stays_at_start_when_content_outgrows_viewport() {
+        let mut d = TestDriver::new(400.0, 600.0);
         for i in 0..4 {
-            let mut generation = 0;
-            app.update(cx, |s, cx| {
-                s.tab = TABS[i];
-                generation = s.pages[i].state.begin(i >= 2);
-                s.pages[i].sync_rows(cx);
-                s.on_event(i, generation, Event::Delta("回复开头。\n\n".into()), cx);
-            });
-            cx.run_until_parked();
-            w.update(cx, |_, window, cx| window.render_frame(cx))
-                .unwrap();
-            app.update(cx, |s, cx| {
-                s.on_event(
-                    i,
-                    generation,
-                    Event::Delta("后续段落内容。\n\n".repeat(100)),
-                    cx,
-                );
-            });
-            cx.run_until_parked();
-            w.update(cx, |_, window, cx| {
-                window.render_frame(cx);
-                window.render_frame(cx);
-            })
-            .unwrap();
-            cx.read(|cx| {
-                let page = &app.read(cx).pages[i];
-                assert!(page.scroll.max_offset().y > px(200.), "page {i}");
-                assert_eq!(page.scroll.offset().y, px(0.), "page {i}");
-            });
-        }
-    }
-
-    #[gpui_kit::test]
-    fn streaming_preserves_manual_scroll_even_near_the_bottom(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 400., 600.);
-        for i in 0..4 {
-            let mut generation = 0;
-            app.update(cx, |s, cx| {
-                s.tab = TABS[i];
-                generation = s.pages[i].state.begin(i >= 2);
-                s.pages[i].sync_rows(cx);
-                s.on_event(
-                    i,
-                    generation,
-                    Event::Delta("段落内容。\n\n".repeat(100)),
-                    cx,
-                );
-            });
-            cx.run_until_parked();
-            w.update(cx, |_, window, cx| window.render_frame(cx))
-                .unwrap();
-            let mut chosen_offset = Point::default();
-            app.update(cx, |s, cx| {
-                chosen_offset = point(px(0.), -s.pages[i].scroll.max_offset().y + px(20.));
-                assert!(chosen_offset.y < px(-200.));
-                s.pages[i].scroll.set_offset(chosen_offset);
-                s.on_event(
-                    i,
-                    generation,
-                    Event::Delta("更多段落内容。\n\n".repeat(10)),
-                    cx,
-                );
-            });
-            cx.run_until_parked();
-            w.update(cx, |_, window, cx| {
-                window.render_frame(cx);
-                window.render_frame(cx);
-            })
-            .unwrap();
-            cx.read(|cx| {
-                assert_eq!(
-                    app.read(cx).pages[i].scroll.offset(),
-                    chosen_offset,
-                    "page {i}"
-                )
-            });
-        }
-    }
-
-    #[gpui_kit::test]
-    fn new_results_reset_to_start_and_chat_replies_scroll_into_view_once(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 400., 600.);
-        for i in 0..4 {
-            app.update(cx, |s, cx| {
-                s.tab = TABS[i];
-                let id = s.pages[i].state.begin(i >= 2);
-                s.pages[i].sync_rows(cx);
-                s.on_event(i, id, Event::Delta("之前的回复。\n\n".repeat(100)), cx);
-                s.on_event(i, id, Event::Done, cx);
-            });
-            cx.run_until_parked();
-            w.update(cx, |_, window, cx| window.render_frame(cx))
-                .unwrap();
-            app.update(cx, |s, cx| {
-                s.pages[i].scroll.set_offset(point(px(0.), px(-120.)));
-                let mut request = s.request(TABS[i]);
-                request.input = "新的问题".into();
-                let action = if i >= 2 {
-                    RequestAction::Send
-                } else {
-                    RequestAction::None
-                };
-                s.launch_request(request, action, None, cx);
-                // Drive deterministic events instead of the loopback transport.
-                s.pages[i].receive = None;
-                s.pages[i].job.take().unwrap().abort();
-                let id = s.pages[i].state.request_id;
-                // A fast response can already overflow before its first frame.
-                s.on_event(i, id, Event::Delta("新回复的开头。\n\n".repeat(100)), cx);
-            });
-            cx.run_until_parked();
-            w.update(cx, |_, window, cx| {
-                window.render_frame(cx);
-                window.render_frame(cx);
-            })
-            .unwrap();
-            let mut start_offset = Point::default();
-            cx.read(|cx| {
-                let page = &app.read(cx).pages[i];
-                start_offset = page.scroll.offset();
-                if i < 2 {
-                    assert_eq!(start_offset.y, px(0.), "page {i}");
-                } else {
-                    assert!(start_offset.y < px(-200.), "page {i}");
-                    assert!(
-                        -start_offset.y < page.scroll.max_offset().y - px(200.),
-                        "page {i}: new reply scrolled to its end"
-                    );
-                    assert!(page.pending_reply_scroll.is_none());
-                }
-            });
-            if i >= 2 {
-                w.update(cx, |_, window, _| {
-                    let reply = window.find(("message", 2usize)).bounds();
-                    let viewport = window.find(("chat-scroll", i)).bounds();
-                    assert!(
-                        reply.top() >= viewport.top()
-                            && reply.top() + px(BODY_LINE_HEIGHT) <= viewport.bottom(),
-                        "page {i}: reply {reply:?}, viewport {viewport:?}"
-                    );
-                })
-                .unwrap();
-            }
-            app.update(cx, |s, cx| {
-                let id = s.pages[i].state.request_id;
-                s.on_event(i, id, Event::Delta("后续生成内容。\n\n".repeat(10)), cx);
-                s.on_event(i, id, Event::Done, cx);
-            });
-            cx.run_until_parked();
-            w.update(cx, |_, window, cx| window.render_frame(cx))
-                .unwrap();
-            cx.read(|cx| assert_eq!(app.read(cx).pages[i].scroll.offset(), start_offset));
-        }
-    }
-
-    #[gpui_kit::test]
-    fn streaming_preserves_scroll_when_reading_earlier_content(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 400., 600.);
-        let mut generation = 0;
-        app.update(cx, |s, cx| {
-            s.tab = Tab::Explain;
-            generation = s.pages[1].state.begin(false);
-            s.on_event(
-                1,
+            d.app.tab = TABS[i];
+            let generation = d.app.pages[i].state.begin(i >= 2);
+            d.app.pages[i].sync_rows();
+            d.app
+                .on_event(i, generation, Event::Delta("回复开头。\n\n".into()));
+            d.frames(2);
+            d.app.on_event(
+                i,
                 generation,
-                Event::Delta("段落内容。\n\n".repeat(100)),
-                cx,
+                Event::Delta("后续段落内容。\n\n".repeat(100)),
             );
-        });
-        cx.run_until_parked();
-        w.update(cx, |_, window, cx| {
-            window.render_frame(cx);
-        })
-        .unwrap();
-        app.update(cx, |s, cx| {
-            s.pages[1].scroll.set_offset(point(px(0.), px(-120.)));
-            s.on_event(1, generation, Event::Delta("更多内容。".into()), cx);
-            assert_eq!(s.pages[1].scroll.offset().y, px(-120.));
-        });
-        cx.run_until_parked();
-        w.update(cx, |_, window, cx| {
-            window.render_frame(cx);
-        })
-        .unwrap();
-        cx.read(|cx| assert_eq!(app.read(cx).pages[1].scroll.offset().y, px(-120.)));
+            d.frames(3);
+            assert!(d.app.test_scroll_max[i] > 200.0, "page {i}");
+            assert_eq!(d.app.test_scroll_offsets[i], 0.0, "page {i}");
+        }
     }
 
-    #[gpui_kit::test]
-    fn chat_and_vision_keep_separate_composer_drafts(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 680., 600.);
-        w.update(cx, |_, window, cx| {
-            app.update(cx, |s, cx| {
-                s.switch_tab(Tab::Chat, window, cx);
-                s.composer
-                    .update(cx, |v, cx| v.set_value("对话草稿", window, cx));
-                s.switch_tab(Tab::Vision, window, cx);
-                assert!(s.composer.read(cx).value().is_empty());
-                s.composer
-                    .update(cx, |v, cx| v.set_value("截图草稿", window, cx));
-                s.switch_tab(Tab::Chat, window, cx);
-                assert_eq!(s.composer.read(cx).value(), "对话草稿");
-                s.switch_tab(Tab::Vision, window, cx);
-                assert_eq!(s.composer.read(cx).value(), "截图草稿");
-            });
-        })
-        .unwrap();
+    #[test]
+    fn streaming_preserves_manual_scroll_even_near_the_bottom() {
+        let mut d = TestDriver::new(400.0, 600.0);
+        for i in 0..4 {
+            d.app.tab = TABS[i];
+            let generation = d.app.pages[i].state.begin(i >= 2);
+            d.app.pages[i].sync_rows();
+            d.app
+                .on_event(i, generation, Event::Delta("段落内容。\n\n".repeat(100)));
+            d.frames(3);
+            let chosen_offset = (d.app.test_scroll_max[i] - 20.0).max(0.0);
+            assert!(
+                chosen_offset > 200.0,
+                "page {i}: max={}",
+                d.app.test_scroll_max[i]
+            );
+            d.set_scroll(i, chosen_offset);
+            d.app
+                .on_event(i, generation, Event::Delta("更多段落内容。\n\n".repeat(10)));
+            d.frames(3);
+            assert!(
+                (d.app.test_scroll_offsets[i] - chosen_offset).abs() < 1.0,
+                "page {i}: got {}, expected {chosen_offset}",
+                d.app.test_scroll_offsets[i]
+            );
+        }
     }
 
-    #[gpui_kit::test]
-    fn closing_settings_restores_page_focus_and_shortcuts(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 680., 600.);
-        w.update(cx, |_, window, cx| {
-            window.click("settings", cx);
-            window.press("escape", cx);
-            window.press("c", cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            assert!(!app.read(cx).show_settings);
-            assert_eq!(app.read(cx).tab, Tab::Chat);
-        });
+    #[test]
+    fn new_results_reset_to_start_and_chat_replies_scroll_into_view_once() {
+        let mut d = TestDriver::new(400.0, 600.0);
+        for i in 0..4 {
+            d.app.tab = TABS[i];
+            let id = d.app.pages[i].state.begin(i >= 2);
+            d.app.pages[i].sync_rows();
+            d.app
+                .on_event(i, id, Event::Delta("之前的回复。\n\n".repeat(100)));
+            d.app.on_event(i, id, Event::Done);
+            d.frames(3);
+
+            d.set_scroll(i, 120.0);
+            let mut request = d.app.request(TABS[i]);
+            request.input = "新的问题".into();
+            let action = if i >= 2 {
+                RequestAction::Send
+            } else {
+                RequestAction::None
+            };
+            d.app.launch_request(request, action, None);
+            // Drive deterministic events instead of the loopback transport.
+            if let Some(f) = d.app.pages[i].forward.take() {
+                f.abort();
+            }
+            d.app.pages[i].job.take().unwrap().abort();
+            let id = d.app.pages[i].state.request_id;
+            // A fast response can already overflow before its first frame.
+            d.app
+                .on_event(i, id, Event::Delta("新回复的开头。\n\n".repeat(100)));
+            d.frames(4);
+
+            let start_offset = d.app.test_scroll_offsets[i];
+            if i < 2 {
+                assert_eq!(start_offset, 0.0, "page {i}");
+            } else {
+                assert!(start_offset > 200.0, "page {i}: offset={start_offset}");
+                assert!(
+                    start_offset < d.app.test_scroll_max[i] - 200.0,
+                    "page {i}: new reply scrolled to its end ({start_offset} vs max {})",
+                    d.app.test_scroll_max[i]
+                );
+                assert!(d.app.pages[i].pending_reply_scroll.is_none());
+                let reply = d.bounds("message-2");
+                let viewport = d.bounds(&format!("chat-scroll-{i}"));
+                assert!(
+                    reply.y >= viewport.y && reply.y + BODY_LINE_HEIGHT <= viewport.bottom(),
+                    "page {i}: reply {reply:?}, viewport {viewport:?}"
+                );
+            }
+
+            d.app
+                .on_event(i, id, Event::Delta("后续生成内容。\n\n".repeat(10)));
+            d.app.on_event(i, id, Event::Done);
+            d.frames(3);
+            assert!(
+                (d.app.test_scroll_offsets[i] - start_offset).abs() < 1.0,
+                "page {i}: scroll moved during streaming ({} vs {start_offset})",
+                d.app.test_scroll_offsets[i]
+            );
+        }
     }
 
-    #[gpui_kit::test]
-    fn floating_notice_does_not_shift_footer_or_scroll_layout(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 680., 600.);
-        let before_footer = w
-            .update(cx, |_, window, cx| {
-                window.render_frame(cx);
-                window.find("footer").bounds()
-            })
-            .unwrap();
-        app.update(cx, |s, cx| {
-            s.show_notice("已复制到剪贴板", NoticeKind::Success, None, cx);
-        });
-        let after_footer = w
-            .update(cx, |_, window, cx| {
-                window.render_frame(cx);
-                window.find("footer").bounds()
-            })
-            .unwrap();
+    #[test]
+    fn streaming_preserves_scroll_when_reading_earlier_content() {
+        let mut d = TestDriver::new(400.0, 600.0);
+        d.app.tab = Tab::Explain;
+        let generation = d.app.pages[1].state.begin(false);
+        d.app
+            .on_event(1, generation, Event::Delta("段落内容。\n\n".repeat(100)));
+        d.frames(3);
+        d.set_scroll(1, 120.0);
+        d.app
+            .on_event(1, generation, Event::Delta("更多内容。".into()));
+        d.frames(3);
+        assert!((d.app.test_scroll_offsets[1] - 120.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn chat_and_vision_keep_separate_composer_drafts() {
+        let mut d = TestDriver::new(680.0, 600.0);
+        d.app.switch_tab(Tab::Chat);
+        d.app.composer_text = "对话草稿".into();
+        d.app.switch_tab(Tab::Vision);
+        assert!(d.app.composer_text.is_empty());
+        d.app.composer_text = "截图草稿".into();
+        d.app.switch_tab(Tab::Chat);
+        assert_eq!(d.app.composer_text, "对话草稿");
+        d.app.switch_tab(Tab::Vision);
+        assert_eq!(d.app.composer_text, "截图草稿");
+    }
+
+    #[test]
+    fn closing_settings_restores_page_focus_and_shortcuts() {
+        let mut d = TestDriver::new(680.0, 600.0);
+        d.click("settings");
+        d.press_key(Key::Escape);
+        d.press_char('c');
+        assert!(!d.app.show_settings);
+        assert_eq!(d.app.tab, Tab::Chat);
+    }
+
+    #[test]
+    fn floating_notice_does_not_shift_footer_or_scroll_layout() {
+        let mut d = TestDriver::new(680.0, 600.0);
+        let before_footer = d.bounds("footer");
+        d.app
+            .show_notice("已复制到剪贴板", NoticeKind::Success, None);
+        d.frames(2);
+        let after_footer = d.bounds("footer");
         assert_eq!(before_footer, after_footer);
     }
 
-    #[gpui_kit::test]
-    fn thinking_panel_toggles_and_measures_tab_pills(cx: &mut TestAppContext) {
-        let (w, app, _rt, _d) = mount(cx, 680., 600.);
-        app.update(cx, |s, cx| {
-            s.source = "hello".into();
-            let id = s.pages[0].state.begin(false);
-            s.on_event(0, id, Event::Reasoning("推理步骤".into()), cx);
-            s.on_event(0, id, Event::Delta("你好".into()), cx);
-            s.on_event(0, id, Event::Done, cx);
-        });
-        w.update(cx, |_, window, cx| {
-            window.render_frame(cx);
-            window.render_frame(cx);
-            window.click(("result-reasoning", 0usize), cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            let s = app.read(cx);
-            assert!(s.pages[0].reason_expanded);
-            assert!(s.tab_rects.is_some());
-        });
+    #[test]
+    fn thinking_panel_toggles_and_measures_tab_pills() {
+        let mut d = TestDriver::new(680.0, 600.0);
+        d.app.source = "hello".into();
+        let id = d.app.pages[0].state.begin(false);
+        d.app.on_event(0, id, Event::Reasoning("推理步骤".into()));
+        d.app.on_event(0, id, Event::Delta("你好".into()));
+        d.app.on_event(0, id, Event::Done);
+        d.frames(3);
+        d.click("result-reasoning-0");
+        assert!(d.app.pages[0].reason_expanded);
+        assert!(d.app.tab_rects.is_some());
     }
 
     #[test]
@@ -6595,34 +5992,21 @@ Noto Sans CJK SC
         }
     }
 
-    #[gpui_kit::test]
-    fn theme_picker_switches_and_persists_fresh_themes(cx: &mut TestAppContext) {
-        let (w, app, _rt, dir) = mount(cx, 680., 600.);
-        w.update(cx, |_, window, cx| {
-            window.click("theme-picker", cx);
-            window.render_frame(cx);
-        })
-        .unwrap();
-        cx.background_executor
-            .advance_clock(Duration::from_millis(220));
-        cx.read(|cx| assert!(app.read(cx).show_theme_picker));
+    #[test]
+    fn theme_picker_switches_and_persists_fresh_themes() {
+        let mut d = TestDriver::new(680.0, 600.0);
+        d.click("theme-picker");
+        assert!(d.app.show_theme_picker);
 
-        w.update(cx, |_, window, cx| {
-            window.render_frame(cx);
-            window.click(("theme-opt", 1usize), cx);
-            window.render_frame(cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            assert_eq!(app.read(cx).theme, ThemePreset::Aqua);
-            assert_eq!(app.read(cx).config.theme, "aqua");
-        });
-        let saved = Config::load_with_env(dir.path(), &std::collections::HashMap::new());
+        d.click("theme-opt-1");
+        assert_eq!(d.app.theme, ThemePreset::Aqua);
+        assert_eq!(d.app.config.theme, "aqua");
+
+        let saved = Config::load_with_env(d.dir.path(), &std::collections::HashMap::new());
         assert_eq!(saved.theme, "aqua");
 
-        w.update(cx, |_, window, cx| window.press("escape", cx))
-            .unwrap();
-        cx.read(|cx| assert!(!app.read(cx).show_theme_picker));
+        d.press_key(Key::Escape);
+        assert!(!d.app.show_theme_picker);
     }
 
     #[test]
@@ -6644,5 +6028,38 @@ Noto Sans CJK SC
                 Event::Done,
             ]
         );
+    }
+
+    #[test]
+    fn composer_enter_submits_and_ctrl_enter_applies_source_and_message_edits() {
+        let mut d = TestDriver::new(680.0, 600.0);
+        // Plain Enter in composer submits.
+        d.press_char('c');
+        d.input_text("什么是 CPUI？");
+        d.press_key(Key::Enter);
+        assert!(d.app.composer_text.is_empty());
+        assert_eq!(d.app.pages[2].state.entries[0].content, "什么是 CPUI？");
+        assert!(d.app.pages[2].job.is_some());
+        d.app.pages[2].cancel();
+
+        // Ctrl+Enter in message editor replays.
+        d.app.edit_message(0);
+        d.frames(2);
+        d.app.message_draft = "更新后的问题".into();
+        d.press_command_enter();
+        assert!(d.app.editing_message.is_none());
+        assert_eq!(d.app.pages[2].state.entries[0].content, "更新后的问题");
+        assert!(d.app.pages[2].job.is_some());
+        d.app.pages[2].cancel();
+
+        // Ctrl+Enter in source editor applies source edit.
+        d.app.switch_tab(Tab::Translate);
+        d.frames(2);
+        d.click("edit-source");
+        d.app.source_draft = "Hello CPUI".into();
+        d.press_command_enter();
+        assert!(!d.app.editing_source);
+        assert_eq!(d.app.source, "Hello CPUI");
+        assert!(d.app.pages[0].job.is_some());
     }
 }

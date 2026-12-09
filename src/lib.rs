@@ -9,9 +9,9 @@ pub mod desktop;
 pub mod service;
 pub mod state;
 
-#[cfg(feature = "gui")]
-extern crate gpui_kit as gpui;
 pub mod integrations;
+#[cfg(feature = "gui")]
+mod markdown;
 #[cfg(feature = "gui")]
 mod screenshot_preview;
 #[cfg(feature = "gui")]

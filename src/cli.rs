@@ -23,7 +23,7 @@ impl Tab {
     }
 }
 #[derive(Parser, Debug)]
-#[command(version, about = "原生 Rust/GPUI AI 划词翻译、解释、对话与识图")]
+#[command(version, about = "原生 Rust/CPUI AI 划词翻译、解释、对话与识图")]
 pub struct Args {
     /// Register desktop entries, URL handling and calibre integration.
     #[arg(long)]

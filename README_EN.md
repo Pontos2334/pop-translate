@@ -4,7 +4,7 @@
 
 A Linux popup for selection translation, explanations, multi-turn chat, and screenshot analysis. Bind it to a desktop shortcut; closing the window exits the application without a resident backend.
 
-**Both the UI and backend are Rust**. The UI uses GPUI / GPUI Kit; Tokio and reqwest handle requests, and rusqlite manages the cache. The executable installed by `./install.sh` needs no Python, GTK, or PyGObject runtime. The legacy `pop_translate/` implementation remains available through `./install-gtk.sh`.
+**Both the UI and backend are Rust**. The UI uses **[CPUI](https://github.com/DEEIX-AI/cpui)** (pure CPU software rendering, no GPU context); Tokio and reqwest handle requests, and rusqlite manages the cache. The executable installed by `./install.sh` needs no Python, GTK, or PyGObject runtime. The legacy `pop_translate/` implementation remains available through `./install-gtk.sh`.
 
 ## Features
 
@@ -18,17 +18,9 @@ A Linux popup for selection translation, explanations, multi-turn chat, and scre
 
 ## Build and install
 
-Use a recent Rust stable toolchain, a C/C++ toolchain, pkg-config and GPUI's Linux graphics development libraries. The Fedora build was verified with niri/Wayland and Rust 1.100.0. See the [GPUI Kit dependency script](https://github.com/longbridge/gpui-kit/blob/main/script/install-linux.sh) for distribution-specific dependencies.
+Use a recent Rust stable toolchain (1.89+) and a C toolchain. CPUI rasterizes glyphs and composites frames on the CPU with no GPU driver or heavy graphics dev dependencies.
 
-Fedora example:
-
-```sh
-sudo -A dnf install gcc gcc-c++ clang cmake make pkgconf-pkg-config \
-  libxcb-devel libxkbcommon-devel libxkbcommon-x11-devel wayland-devel \
-  fontconfig-devel freetype-devel openssl-devel
-```
-
-A working graphics driver is required. Install `wl-clipboard` for Wayland selection or `xclip` for X11. Automatic copying optionally uses `ydotool` or `xdotool`; ydotool needs an accessible daemon/socket. Fedora's `/tmp/.ydotool_socket` fallback is supported.
+Install `wl-clipboard` for Wayland selection or `xclip` for X11. Automatic copying optionally uses `ydotool` or `xdotool`; ydotool needs an accessible daemon/socket. Fedora's `/tmp/.ydotool_socket` fallback is supported.
 
 Screenshot capture delegates to installed tools: `grim` + `slurp`, Snipaste, spectacle, gnome-screenshot or scrot, depending on the session. Window minimization, activation and keep-above remain subject to compositor policy. Binding `pop-translate --vision` captures before the popup opens.
 
@@ -85,7 +77,7 @@ Environment variables override saved settings:
 | `POP_TRANSLATE_VISION_MODEL` | Vision model |
 | `POP_TRANSLATE_CONFIG_DIR` | Alternative config/cache directory |
 | `POP_TRANSLATE_LOG_LEVEL` | Logging filter, default `warn` |
-| `POP_TRANSLATE_RENDERER` | Wayland defaults to low-memory software rendering. Set `wgpu` for GPU rendering. X11 uses GPU rendering. |
+| `POP_TRANSLATE_THEME` | Theme preset (`lavender` / `aqua` / `sky` / `peach` / `apricot`) |
 
 `--config-dir /path/to/directory` also isolates configuration and cache. Development should use a localhost mock and fake credentials, with real provider environment variables removed.
 
@@ -104,12 +96,12 @@ This can also be entered manually in calibre's viewer preferences.
 ```sh
 cargo fmt --check
 cargo test --no-default-features
-cargo test --features ui-tests --lib
+cargo test --features ui-tests
 cargo run -- --empty
 ```
 
-See [implementation and validation notes](docs/gpui-implementation.md) for the module map and verification boundaries. Headless Unicode/input tests do not validate an actual Fcitx5/IBus candidate window. Cross-desktop screenshots, pinning and real IME behavior need testing in those environments. The default Wayland renderer stayed below 100 MB peak RSS in all four scenarios tested on niri; see the [memory optimization report](docs/memory-optimization.md). The [Rust/GTK performance report](docs/performance-comparison.md) covers the earlier GPU-rendered build.
+Historical GPUI architecture and benchmark notes remain in `docs/` for comparison. Headless Unicode/input tests do not validate an actual Fcitx5/IBus candidate window. Cross-desktop screenshots, pinning and real IME behavior need testing in those environments.
 
 ## License
 
-The project is [MIT licensed](LICENSE). GPUI, GPUI Kit and other dependencies have their own licenses. The legacy GTK icon license remains in its original directory.
+The project is [MIT licensed](LICENSE). [CPUI](https://github.com/DEEIX-AI/cpui) (Apache-2.0) and other dependencies have their own licenses. The legacy GTK icon license remains in its original directory.

@@ -82,7 +82,7 @@ fn main() -> anyhow::Result<()> {
     let result = {
         let _ = (config, directory, source, tab, screenshot);
         Err(anyhow::anyhow!(
-            "此构建未启用 GPUI；请使用 cargo run -- --empty"
+            "此构建未启用 CPUI；请使用 cargo run -- --empty"
         ))
     };
     runtime.shutdown_timeout(std::time::Duration::from_secs(2));

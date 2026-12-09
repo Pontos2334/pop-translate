@@ -3,42 +3,35 @@ name = "pop-translate"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Native GPUI popup translation, explanation, chat and screenshot analysis for Linux"
+description = "Native CPUI popup translation, explanation, chat and screenshot analysis for Linux"
 
 [features]
 default = ["gui"]
-gui = ["dep:gpui-kit", "dep:image", "dep:png"]
-ui-tests = ["gui", "gpui-kit/test-support", "dep:gpui-wgpu"]
+gui = ["dep:cpui", "dep:pulldown-cmark", "dep:image", "dep:png"]
+ui-tests = ["gui"]
 
 [dependencies]
 anyhow = "1"
 async-channel = "2"
 base64 = "0.22"
 clap = { version = "4", features = ["derive"] }
+cpui = { version = "0.2.0", optional = true }
 futures-util = "0.3"
-gpui-kit = { version = "=0.11.0", optional = true }
-gpui-wgpu = { package = "gpui-pre-wgpu", version = "=0.3.14", optional = true }
-image = { version = "0.25", default-features = false, optional = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"], optional = true }
 png = { version = "0.18", optional = true }
+pulldown-cmark = { version = "0.13", default-features = false, optional = true }
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls-native-roots"] }
 rusqlite = { version = "0.38", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-smol = "2"
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "process", "io-util", "net", "fs"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"
 which = "8"
-
-[patch.crates-io]
-# Keep the locked GPUI family; load selected font faces instead of whole families.
-gpui-pre-wgpu = { path = "vendor/gpui-pre-wgpu" }
-# Render the Wayland popup into shared memory by default.
-gpui-pre-linux = { path = "vendor/gpui-pre-linux" }
 
 [profile.dev]
 debug = 0

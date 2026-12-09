@@ -1,41 +1,28 @@
-use anyhow::{Result, ensure};
-use gpui::{App, Asset, AssetLogger, ImageCacheError, RenderImage, Window, img};
-use image::{Frame, ImageDecoder, RgbaImage};
-use std::{
-    fs::File,
-    io::BufReader,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use anyhow::{Result, anyhow, ensure};
+use cpui::Bitmap;
+use image::{ImageDecoder, RgbaImage};
+use std::{fs::File, io::BufReader, path::Path};
 
 const MAX_WIDTH: u32 = 1024;
 const MAX_HEIGHT: u32 = 384;
 
-struct Preview;
-type PreviewAsset = AssetLogger<Preview>;
-
-impl Asset for Preview {
-    type Source = PathBuf;
-    type Output = Result<Arc<RenderImage>, ImageCacheError>;
-
-    fn load(path: PathBuf, _: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
-        async move {
-            let pixels = decode(&path)?;
-            Ok(Arc::new(RenderImage::new([Frame::new(pixels)])))
-        }
-    }
+pub fn decode_bitmap(path: &Path) -> Result<Bitmap> {
+    let image = decode(path)?;
+    let (width, height) = image.dimensions();
+    Bitmap::from_rgba(width, height, image.into_raw())
+        .ok_or_else(|| anyhow!("invalid decoded preview dimensions"))
 }
 
-pub fn show(path: PathBuf) -> gpui::Img {
-    img(move |window: &mut Window, cx: &mut App| window.use_asset::<PreviewAsset>(&path, cx))
-}
-
-pub fn release(path: &Path, window: &mut Window, cx: &mut App) {
-    let source = path.to_owned();
-    if let Some(Ok(image)) = window.get_asset::<PreviewAsset>(&source, cx) {
-        cx.drop_image(image, Some(window));
+pub fn contain_size(bitmap: &Bitmap, max_w: f32, max_h: f32) -> (f32, f32) {
+    let (bw, bh) = bitmap.size();
+    if bw == 0 || bh == 0 || max_w <= 0.0 || max_h <= 0.0 {
+        return (max_w.max(1.0), max_h.max(1.0));
     }
-    cx.remove_asset::<PreviewAsset>(&source);
+    let scale = (max_w / bw as f32).min(max_h / bh as f32).min(1.0);
+    (
+        (bw as f32 * scale).round().max(1.0),
+        (bh as f32 * scale).round().max(1.0),
+    )
 }
 
 fn decode(path: &Path) -> Result<RgbaImage> {
@@ -49,11 +36,7 @@ fn decode(path: &Path) -> Result<RgbaImage> {
     let orientation = decoder.orientation()?;
     let mut decoded = image::DynamicImage::from_decoder(decoder)?;
     decoded.apply_orientation(orientation);
-    let mut preview = decoded.thumbnail(MAX_WIDTH, MAX_HEIGHT).into_rgba8();
-    for pixel in preview.pixels_mut() {
-        pixel.0.swap(0, 2);
-    }
-    Ok(preview)
+    Ok(decoded.thumbnail(MAX_WIDTH, MAX_HEIGHT).into_rgba8())
 }
 
 fn decode_png(path: &Path) -> Result<Option<RgbaImage>> {
@@ -67,9 +50,9 @@ fn decode_png(path: &Path) -> Result<Option<RgbaImage>> {
     let (width, height) = (info.width, info.height);
     let factor = (MAX_WIDTH as f64 / f64::from(width))
         .min(MAX_HEIGHT as f64 / f64::from(height))
-        .min(1.);
-    let output_width = (f64::from(width) * factor).round().max(1.) as u32;
-    let output_height = (f64::from(height) * factor).round().max(1.) as u32;
+        .min(1.0);
+    let output_width = (f64::from(width) * factor).round().max(1.0) as u32;
+    let output_height = (f64::from(height) * factor).round().max(1.0) as u32;
     let (color, _) = reader.output_color_type();
     let mut preview = RgbaImage::new(output_width, output_height);
     let samples: Vec<_> = (0..output_width)
@@ -81,7 +64,7 @@ fn decode_png(path: &Path) -> Result<Option<RgbaImage>> {
     for input_y in 0..height {
         let row = reader
             .next_row()?
-            .ok_or_else(|| anyhow::anyhow!("incomplete PNG preview"))?;
+            .ok_or_else(|| anyhow!("incomplete PNG preview"))?;
         if input_y != sample(y, height, output_height) {
             continue;
         }
@@ -90,8 +73,8 @@ fn decode_png(path: &Path) -> Result<Option<RgbaImage>> {
             let pixel = match color {
                 png::ColorType::Grayscale => [row[0], row[0], row[0], 255],
                 png::ColorType::GrayscaleAlpha => [row[0], row[0], row[0], row[1]],
-                png::ColorType::Rgb => [row[2], row[1], row[0], 255],
-                png::ColorType::Rgba => [row[2], row[1], row[0], row[3]],
+                png::ColorType::Rgb => [row[0], row[1], row[2], 255],
+                png::ColorType::Rgba => [row[0], row[1], row[2], row[3]],
                 png::ColorType::Indexed => unreachable!("normalize_to_color8 expands palettes"),
             };
             preview.put_pixel(output_x as u32, y, image::Rgba(pixel));

@@ -1,6 +1,6 @@
 # Repository guidance
 
-Pop Translate is a Linux popup for translation, explanation, chat, and screenshot analysis. The default product is a single Rust executable with a GPUI / GPUI Kit UI and a Rust backend. Do not introduce a Python or GTK runtime dependency into that path. `pop_translate/` and `install-gtk.sh` provide the legacy fallback.
+Pop Translate is a Linux popup for translation, explanation, chat, and screenshot analysis. The default product is a single Rust executable with a CPUI interface and a Rust backend. Do not introduce a Python or GTK runtime dependency into that path. `pop_translate/` and `install-gtk.sh` provide the legacy fallback.
 
 ## Commands
 
@@ -26,7 +26,7 @@ Use a separate `--config-dir` and a localhost mock for development. Never use sa
 - `src/state.rs`: generation IDs, partial streaming, cancellation, edit/replay and usage state independent of UI.
 - `src/desktop.rs`: bounded cancellable subprocesses, clipboard, kitty/ydotool, screenshot tools and KWin pinning.
 - `src/integrations.rs`: desktop/URL registration and conservative calibre JSON updates with backups.
-- `src/ui.rs`: native GPUI tabs, settings, retained text states, Tokio jobs bridged with channels, input subscriptions and layout tests.
+- `src/ui.rs`, `src/markdown.rs`, `src/screenshot_preview.rs`: native CPUI tabs, settings, Markdown renderer, Tokio jobs bridged with channels and `Waker`, input handling and offscreen layout tests.
 - `tests/api_transport.rs`: real loopback HTTP transport and cancellation tests.
 
 ## Behavior to preserve
@@ -35,6 +35,6 @@ Keep all four pages and existing CLI/config/database compatibility. Direct `--te
 
 Keep the quiet source preview and purple/light palette. Main content scrolls independently from the footer and composer. Translation and user messages are plain selectable text; explanations and assistant messages support Markdown. Input widgets process their own Enter events before submission; single-letter navigation must not consume typed text. Include Unicode, narrow-window and scroll checks when changing UI.
 
-Pinning always suppresses inactivity close; actual keep-above and activation depend on the compositor. Keep `com.translate.popup` as the app id. Use the same locked GPUI dependency family; do not mix GPUI types from unrelated snapshots. Full validation details and known platform limits belong in `docs/gpui-implementation.md`.
+Pinning always suppresses inactivity close; actual keep-above and activation depend on the compositor. Keep `com.translate.popup` as the app id. Historical GPUI validation notes remain in `docs/gpui-implementation.md`.
 
 Legacy tests can be run with `python3 -m pytest tests/`; GTK layout tests are opt-in via `POP_TRANSLATE_TEST_UI=1`. These do not replace Rust tests.

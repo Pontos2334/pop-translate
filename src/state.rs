@@ -1,4 +1,4 @@
-//! UI-independent request and transcript state, shared with the GPUI view.
+//! UI-independent request and transcript state, shared with the CPUI view.
 use crate::{api::Event, service::Message};
 use std::time::Instant;
 

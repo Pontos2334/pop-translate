@@ -4,7 +4,7 @@
 
 Linux 桌面划词翻译、概念解释、多轮对话和截图分析工具。全局快捷键启动弹窗，关闭后退出，无常驻后端。
 
-主线的界面和后端均使用 **Rust**：使用 **GPUI / GPUI Kit** 绘制界面，Tokio + reqwest 处理请求，rusqlite 管理本地缓存。`./install.sh` 安装 Rust 版，不需要 Python、GTK 或 PyGObject。旧 Python/GTK 代码保留在 `pop_translate/`，可通过 `./install-gtk.sh` 回退。
+主线的界面和后端均使用 **Rust**：使用 **[CPUI](https://github.com/DEEIX-AI/cpui)** 纯 CPU 渲染界面（无需 GPU 上下文），Tokio + reqwest 处理请求，rusqlite 管理本地缓存。`./install.sh` 安装 Rust 版，不需要 Python、GTK 或 PyGObject。旧 Python/GTK 代码保留在 `pop_translate/`，可通过 `./install-gtk.sh` 回退。
 
 ## 功能
 
@@ -18,17 +18,9 @@ Linux 桌面划词翻译、概念解释、多轮对话和截图分析工具。�
 
 ## 构建和安装
 
-需要较新的 Rust stable、C/C++ 编译工具、pkg-config，以及 GPUI 的 Linux 图形开发库。Fedora + niri/Wayland 的构建验证使用 Rust 1.100.0。不同发行版的依赖名称可参考 [GPUI Kit Linux 安装脚本](https://github.com/longbridge/gpui-kit/blob/main/script/install-linux.sh)。
+需要较新的 Rust stable（1.89+）和 C 编译工具链。CPUI 直接在 CPU 上完成字形光栅化与软渲染，无需 GPU 驱动或庞大的图形开发库。
 
-Fedora 构建依赖示例：
-
-```sh
-sudo -A dnf install gcc gcc-c++ clang cmake make pkgconf-pkg-config \
-  libxcb-devel libxkbcommon-devel libxkbcommon-x11-devel wayland-devel \
-  fontconfig-devel freetype-devel openssl-devel
-```
-
-系统须有可用的图形驱动。Wayland 选词安装 `wl-clipboard`；X11 使用 `xclip`。模拟复制可选 `ydotool` / `xdotool`，其中 ydotool 需要可用的守护进程与 socket。支持 Fedora 的 `/tmp/.ydotool_socket` 回退。
+Wayland 选词安装 `wl-clipboard`；X11 使用 `xclip`。模拟复制可选 `ydotool` / `xdotool`，其中 ydotool 需要可用的守护进程与 socket。支持 Fedora 的 `/tmp/.ydotool_socket` 回退。
 
 截图根据桌面调用已有工具：Wayland 可使用 `grim` + `slurp` 或 Snipaste；还支持 spectacle、gnome-screenshot、scrot。截图工具不随二进制捆绑。合成器可能限制窗口最小化、激活和置顶；可直接为 `pop-translate --vision` 绑定快捷键，在窗口打开前截图。
 
@@ -93,7 +85,7 @@ pop-translate 'pop-translate://explain?q=hello%20world'
 | `POP_TRANSLATE_VISION_MODEL` | 视觉模型 |
 | `POP_TRANSLATE_CONFIG_DIR` | 替换默认配置/缓存目录 |
 | `POP_TRANSLATE_LOG_LEVEL` | 日志过滤级别，默认 `warn` |
-| `POP_TRANSLATE_RENDERER` | Wayland 默认使用低内存软件渲染，设为 `wgpu` 可使用 GPU 渲染。X11 使用 GPU 渲染。 |
+| `POP_TRANSLATE_THEME` | 主题预设（`lavender` / `aqua` / `sky` / `peach` / `apricot`） |
 
 也可使用 `--config-dir /path/to/directory` 隔离配置和缓存。排查问题和自动化验证应使用本地模拟接口及假密钥，避免调用真实付费服务。
 
@@ -114,12 +106,12 @@ pop-translate://explain?q={q}
 ```sh
 cargo fmt --check
 cargo test --no-default-features       # Rust 后端及本机 HTTP 模拟测试
-cargo test --features ui-tests --lib   # 包含 GPUI 无头交互/布局测试
+cargo test --features ui-tests         # 包含 CPUI 无头交互/布局与字体测试
 cargo run -- --empty
 ```
 
-`src/` 内含配置、缓存、API、提示词/业务逻辑、桌面适配、状态机和 GPUI 界面。架构及验证边界见 [实施记录](docs/gpui-implementation.md)。自动化文本输入检查不等于真实 Fcitx5/IBus 候选窗验证；跨桌面截图、置顶和输入法仍需在对应环境实测。默认 Wayland 渲染路径在本机 niri 的四个测试场景中峰值 RSS 低于 100 MB，见 [内存优化报告](docs/memory-optimization.md)。早期 GPU 渲染版的结果见 [Rust/GTK 性能测试报告](docs/performance-comparison.md)。
+`src/` 内含配置、缓存、API、提示词/业务逻辑、桌面适配、状态机、Markdown 渲染器和 CPUI 界面。早期 GPUI 版的架构与性能记录保留在 `docs/` 中供对照。自动化文本输入检查不等于真实 Fcitx5/IBus 候选窗验证；跨桌面截图、置顶和输入法仍需在对应环境实测。
 
 ## 许可
 
-项目使用 [MIT License](LICENSE)。GPUI Kit、GPUI 及其依赖适用各自开源许可；以固定版本的依赖许可为准。仓库内旧 GTK 图标的许可说明保留于原目录。
+项目使用 [MIT License](LICENSE)。[CPUI](https://github.com/DEEIX-AI/cpui)（Apache-2.0）及其他依赖适用各自开源许可。仓库内旧 GTK 图标的许可说明保留于原目录。

@@ -11,7 +11,7 @@ if [[ "$#" -gt 0 ]]; then printf 'Usage: %s [--no-register]\n' "$0" >&2; exit 2;
 if [[ "$PROFILE" != release && "$PROFILE" != debug ]]; then printf 'Build profile must be release or debug\n' >&2; exit 2; fi
 command -v cargo >/dev/null || { printf 'Rust/Cargo is required to build Pop Translate.\n' >&2; exit 1; }
 
-printf 'Building Rust + GPUI Pop Translate (%s)…\n' "$PROFILE"
+printf 'Building Rust + CPUI Pop Translate (%s)…\n' "$PROFILE"
 if [[ "$PROFILE" == release ]]; then
     cargo build --manifest-path "$SCRIPT_DIR/Cargo.toml" --release --locked --target-dir "$TARGET_DIR"
 else

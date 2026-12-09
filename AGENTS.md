@@ -2,9 +2,9 @@
 
 ## Project Structure
 
-Pop Translate is a Linux popup with a Rust 2024 backend and a GPUI interface. `src/main.rs` and `src/cli.rs` handle launch and arguments; `src/desktop.rs` handles clipboard and capture. Keep UI work in `src/ui.rs`, request state in `src/state.rs`, and model transport and caching in `src/api.rs`, `src/service.rs`, and `src/history.rs`.
+Pop Translate is a Linux popup with a Rust 2024 backend and a CPUI interface. `src/main.rs` and `src/cli.rs` handle launch and arguments; `src/desktop.rs` handles clipboard and capture. Keep UI work in `src/ui.rs` and `src/markdown.rs`, request state in `src/state.rs`, and model transport and caching in `src/api.rs`, `src/service.rs`, and `src/history.rs`.
 
-`tests/` holds Rust integration tests, font fixtures, and legacy pytest coverage. The GPUI tests also use `screenshot_v3.png`. Find implementation notes and benchmark data in `docs/`, the benchmark runner in `scripts/`, and patched GPUI crates in `vendor/`. `pop_translate/` and `install-gtk.sh` provide the legacy GTK fallback; the Rust application must run without Python or GTK.
+`tests/` holds Rust integration tests, font fixtures, and legacy pytest coverage. The CPUI tests also use `screenshot_v3.png`. Find implementation notes and benchmark data in `docs/`, and the benchmark runner in `scripts/`. `pop_translate/` and `install-gtk.sh` provide the legacy GTK fallback; the Rust application must run without Python or GTK.
 
 ## Build and Development
 
