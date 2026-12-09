@@ -39,227 +39,102 @@ const TRANSLATION_LINE_HEIGHT: f32 = 34.0;
 const BODY_FONT_SIZE: f32 = 15.0;
 const BODY_LINE_HEIGHT: f32 = 28.0;
 
-// ── Fresh High-Contrast Light Themes (No Dark Green / No Dark Blue) ─────────
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ThemePreset {
-    Lavender,
-    Aqua,
-    Sky,
-    Peach,
-    Apricot,
-}
-
-const THEME_PRESETS: [ThemePreset; 5] = [
-    ThemePreset::Lavender,
-    ThemePreset::Aqua,
-    ThemePreset::Sky,
-    ThemePreset::Peach,
-    ThemePreset::Apricot,
-];
+// ── Pure White Studio Palette ───────────────────────────────────────────────
 
 #[derive(Clone, Copy)]
 struct Palette {
     surface: u32,
     source_bg: u32,
     chrome: u32,
+    code_header: u32,
     canvas: u32,
+    canvas_hover: u32,
     ink: u32,
     ink_soft: u32,
     muted: u32,
     faint: u32,
     line: u32,
     line_soft: u32,
+    line_strong: u32,
+    primary: u32,
+    primary_top: u32,
+    primary_hover: u32,
+    primary_active: u32,
     accent: u32,
-    accent_hover: u32,
-    accent_active: u32,
     accent_soft: u32,
     accent_soft_hover: u32,
     accent_line: u32,
     accent_ring: u32,
-    swatch: u32,
 }
 
-impl ThemePreset {
-    fn from_id(id: &str) -> Self {
-        match id.trim().to_ascii_lowercase().as_str() {
-            "aqua" | "mint" => Self::Aqua,
-            "sky" => Self::Sky,
-            "peach" | "sakura" => Self::Peach,
-            "apricot" | "warm" => Self::Apricot,
-            _ => Self::Lavender,
-        }
-    }
+const WHITE_PALETTE: Palette = Palette {
+    surface: 0xffffff,
+    source_bg: 0xfafafc,
+    chrome: 0xffffff,
+    code_header: 0xf4f5f9,
+    canvas: 0xf2f3f7,
+    canvas_hover: 0xe8eaf1,
+    ink: 0x111318,
+    ink_soft: 0x3a3f4b,
+    muted: 0x6b7280,
+    faint: 0x949ba9,
+    line: 0xe4e6ee,
+    line_soft: 0xf0f1f5,
+    line_strong: 0xcfd4df,
+    primary: 0x181a20,
+    primary_top: 0x272a35,
+    primary_hover: 0x2b2e3a,
+    primary_active: 0x0e0f13,
+    accent: 0x2563eb,
+    accent_soft: 0xeff5ff,
+    accent_soft_hover: 0xe1ecff,
+    accent_line: 0xbfdbfe,
+    accent_ring: 0x3b82f6,
+};
 
-    fn id(self) -> &'static str {
-        match self {
-            Self::Lavender => "lavender",
-            Self::Aqua => "aqua",
-            Self::Sky => "sky",
-            Self::Peach => "peach",
-            Self::Apricot => "apricot",
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Lavender => "丁香紫",
-            Self::Aqua => "海盐青",
-            Self::Sky => "晴空蓝",
-            Self::Peach => "蜜桃粉",
-            Self::Apricot => "晨曦杏",
-        }
-    }
-
-    const fn palette(self) -> Palette {
-        match self {
-            Self::Lavender => Palette {
-                surface: 0xffffff,
-                source_bg: 0xf6f2fb,
-                chrome: 0xf1ecf7,
-                canvas: 0xe5ddf0,
-                ink: 0x2b2435,
-                ink_soft: 0x4c4459,
-                muted: 0x6f687d,
-                faint: 0x625775,
-                line: 0xc9bddb,
-                line_soft: 0xdad1e8,
-                accent: 0x59328a,
-                accent_hover: 0x482673,
-                accent_active: 0x391c5d,
-                accent_soft: 0xe9ddf8,
-                accent_soft_hover: 0xdccaf3,
-                accent_line: 0xb99ede,
-                accent_ring: 0x764baf,
-                swatch: 0x7c4cc9,
-            },
-            Self::Aqua => Palette {
-                surface: 0xffffff,
-                source_bg: 0xf0fbfc,
-                chrome: 0xe7f7f9,
-                canvas: 0xd5eff3,
-                ink: 0x102326,
-                ink_soft: 0x213d42,
-                muted: 0x395c61,
-                faint: 0x4c6f75,
-                line: 0xa9d7de,
-                line_soft: 0xc6e7ec,
-                accent: 0x0b7f8a,
-                accent_hover: 0x086a73,
-                accent_active: 0x06565e,
-                accent_soft: 0xdcf6f8,
-                accent_soft_hover: 0xc6edf0,
-                accent_line: 0x7ecbd4,
-                accent_ring: 0x199eaa,
-                swatch: 0x14a4b2,
-            },
-            Self::Sky => Palette {
-                surface: 0xffffff,
-                source_bg: 0xf2f8ff,
-                chrome: 0xeaf3fe,
-                canvas: 0xd8e9fc,
-                ink: 0x112033,
-                ink_soft: 0x233852,
-                muted: 0x3d5573,
-                faint: 0x516987,
-                line: 0xb1cef0,
-                line_soft: 0xcce0f7,
-                accent: 0x166ec7,
-                accent_hover: 0x115ba6,
-                accent_active: 0x0d4a88,
-                accent_soft: 0xe2f0ff,
-                accent_soft_hover: 0xcee5fe,
-                accent_line: 0x8bc0f4,
-                accent_ring: 0x2e8be6,
-                swatch: 0x2b8ae8,
-            },
-            Self::Peach => Palette {
-                surface: 0xffffff,
-                source_bg: 0xfff5f7,
-                chrome: 0xfeedf0,
-                canvas: 0xfcdbe2,
-                ink: 0x261519,
-                ink_soft: 0x42262c,
-                muted: 0x634148,
-                faint: 0x78555c,
-                line: 0xebb9c3,
-                line_soft: 0xf4d2d9,
-                accent: 0xc23c56,
-                accent_hover: 0xa62f46,
-                accent_active: 0x8b2438,
-                accent_soft: 0xfee4e9,
-                accent_soft_hover: 0xfbd2da,
-                accent_line: 0xee9ead,
-                accent_ring: 0xde5671,
-                swatch: 0xe55b77,
-            },
-            Self::Apricot => Palette {
-                surface: 0xffffff,
-                source_bg: 0xfffaf2,
-                chrome: 0xfdf4e6,
-                canvas: 0xf8e7cd,
-                ink: 0x241b0f,
-                ink_soft: 0x3f311d,
-                muted: 0x5f4b32,
-                faint: 0x735e43,
-                line: 0xe4c79a,
-                line_soft: 0xefdcbd,
-                accent: 0xb45509,
-                accent_hover: 0x974506,
-                accent_active: 0x7d3804,
-                accent_soft: 0xfeecd6,
-                accent_soft_hover: 0xfcddb8,
-                accent_line: 0xebb475,
-                accent_ring: 0xd4711c,
-                swatch: 0xe37c22,
-            },
-        }
-    }
-
-    fn cpui_theme(self) -> Theme {
-        let p = self.palette();
-        Theme {
-            background: Color::hex(p.surface),
-            foreground: Color::hex(p.ink),
-            surface: Color::hex(p.surface),
-            muted: Color::hex(p.canvas),
-            muted_foreground: Color::hex(p.muted),
-            border: Color::hex(p.line),
-            border_strong: Color::hex(p.accent_line),
-            accent: Color::hex(p.accent),
-            accent_hover: Color::hex(p.accent_hover),
-            accent_active: Color::hex(p.accent_active),
-            accent_foreground: Color::hex(0xffffff),
-            secondary: Color::hex(p.canvas),
-            secondary_foreground: Color::hex(p.ink_soft),
-            danger: Color::hex(DANGER),
-            danger_hover: Color::hex(DANGER_HOVER),
-            danger_active: Color::hex(0x8f243d),
-            danger_foreground: Color::hex(0xffffff),
-            success: Color::hex(SUCCESS),
-            success_foreground: Color::hex(0xffffff),
-            ring: Color::hex(p.accent_ring).alpha(0.35),
-            selection: Color::hex(p.accent_soft),
-            tooltip: Color::hex(p.ink),
-            tooltip_foreground: Color::hex(0xffffff),
-            shadow: Color::hex(p.ink).alpha(0.10),
-            scrim: Color::hex(0x15101e).alpha(0.53),
-            radius_sm: 6.0,
-            radius: 8.0,
-            radius_lg: 12.0,
-            ..Theme::light().with_font_size(14.0)
-        }
+fn white_cpui_theme() -> Theme {
+    let p = WHITE_PALETTE;
+    Theme {
+        background: Color::hex(p.surface),
+        foreground: Color::hex(p.ink),
+        surface: Color::hex(p.surface),
+        muted: Color::hex(p.canvas),
+        muted_foreground: Color::hex(p.muted),
+        border: Color::hex(p.line),
+        border_strong: Color::hex(p.line_strong),
+        accent: Color::hex(p.primary),
+        accent_hover: Color::hex(p.primary_hover),
+        accent_active: Color::hex(p.primary_active),
+        accent_foreground: Color::hex(0xffffff),
+        secondary: Color::hex(p.canvas),
+        secondary_foreground: Color::hex(p.ink_soft),
+        danger: Color::hex(DANGER),
+        danger_hover: Color::hex(DANGER_HOVER),
+        danger_active: Color::hex(0x991b1b),
+        danger_foreground: Color::hex(0xffffff),
+        success: Color::hex(SUCCESS),
+        success_foreground: Color::hex(0xffffff),
+        ring: Color::hex(p.accent_ring).alpha(0.30),
+        selection: Color::hex(p.accent_soft),
+        tooltip: Color::hex(p.primary),
+        tooltip_foreground: Color::hex(0xffffff),
+        shadow: Color::hex(p.ink).alpha(0.08),
+        scrim: Color::hex(0x0f172a).alpha(0.38),
+        radius_sm: 6.0,
+        radius: 9.0,
+        radius_lg: 12.0,
+        ..Theme::light().with_font_size(14.0)
     }
 }
 
-const SUCCESS: u32 = 0x1a684c;
-const SUCCESS_SOFT: u32 = 0xdff2ea;
-const SUCCESS_LINE: u32 = 0x93d1b7;
+const SUCCESS: u32 = 0x047857;
+const SUCCESS_SOFT: u32 = 0xecfdf5;
+const SUCCESS_LINE: u32 = 0xa7f3d0;
 
-const DANGER: u32 = 0xaf2243;
-const DANGER_HOVER: u32 = 0x911936;
-const DANGER_SOFT: u32 = 0xfce4ea;
-const DANGER_LINE: u32 = 0xe6a1b3;
+const DANGER: u32 = 0xdc2626;
+const DANGER_HOVER: u32 = 0xb91c1c;
+const DANGER_SOFT: u32 = 0xfef2f2;
+const DANGER_LINE: u32 = 0xfecaca;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum NoticeKind {
@@ -293,7 +168,7 @@ fn markdown_style(p: Palette, font_size: f32, line_height: f32) -> MarkdownStyle
         muted: Color::hex(p.muted),
         surface: Color::hex(p.surface),
         source_bg: Color::hex(p.source_bg),
-        chrome: Color::hex(p.chrome),
+        chrome: Color::hex(p.code_header),
         line: Color::hex(p.line),
         line_soft: Color::hex(p.line_soft),
         accent: Color::hex(p.accent),
@@ -324,7 +199,7 @@ fn tooltip_label(label: &str, shortcut: Option<&str>) -> String {
     }
 }
 
-// ── Reusable Quiet UI Primitives ────────────────────────────────────────────
+// ── Reusable Studio UI Primitives ───────────────────────────────────────────
 
 fn keycap(ui: &mut Ui<'_>, p: Palette, label: &'static str) {
     ui.row()
@@ -335,12 +210,14 @@ fn keycap(ui: &mut Ui<'_>, p: Palette, label: &'static str) {
         .rounded(5)
         .bg(Color::hex(p.surface))
         .border(1, Color::hex(p.line))
+        .shadow(2, 1, Color::hex(p.ink).alpha(0.06))
         .children(|ui| {
             ui.text(label)
-                .text_size(12.0)
-                .line_height(16)
-                .font_bold()
-                .text_color(Color::hex(p.ink));
+                .mono()
+                .text_size(11.0)
+                .line_height(15)
+                .font_semibold()
+                .text_color(Color::hex(p.ink_soft));
         });
 }
 
@@ -348,9 +225,9 @@ fn shortcut_item(ui: &mut Ui<'_>, p: Palette, key: &'static str, desc: &'static 
     ui.row().gap(6).children(|ui| {
         keycap(ui, p, key);
         ui.text(desc)
-            .text_size(13.0)
+            .text_size(12.5)
             .font_medium()
-            .text_color(Color::hex(p.ink_soft));
+            .text_color(Color::hex(p.muted));
     });
 }
 
@@ -362,17 +239,79 @@ fn live_dot(ui: &mut Ui<'_>, color: u32, opacity: f32) {
 }
 
 fn skeleton_lines(ui: &mut Ui<'_>, p: Palette, pulse_phase: u8) {
-    let widths = [0.92f32, 0.78, 0.54];
-    ui.column().w_fill().gap(10).pt(4).children(|ui| {
+    let widths = [0.88f32, 0.74, 0.50];
+    ui.column().w_fill().gap(11).pt(6).children(|ui| {
         for (idx, ratio) in widths.into_iter().enumerate() {
-            let alpha = 0.45 + 0.45 * pulse_opacity(pulse_phase.wrapping_add(idx as u8));
+            let alpha = 0.50 + 0.45 * pulse_opacity(pulse_phase.wrapping_add(idx as u8));
             ui.row()
-                .h(14)
+                .h(13)
                 .w(Sizing::Percent(ratio))
-                .rounded(6)
+                .rounded(6.5)
                 .bg(Color::hex(p.canvas).alpha(alpha));
         }
     });
+}
+
+fn empty_state_emblem(ui: &mut Ui<'_>, p: Palette, icon: IconName) {
+    ui.row()
+        .center()
+        .size(54, 54)
+        .rounded(16)
+        .bg(Color::hex(p.surface))
+        .border(1, Color::hex(p.line))
+        .shadow(14, 4, Color::hex(p.ink).alpha(0.07))
+        .children(|ui| {
+            ui.row()
+                .center()
+                .size(38, 38)
+                .rounded(11)
+                .bg(Color::hex(p.source_bg))
+                .children(|ui| {
+                    ui.icon(icon).size(20).text_color(Color::hex(p.ink));
+                });
+        });
+}
+
+fn elevated_white_pill(
+    ui: &mut Ui<'_>,
+    p: Palette,
+    icon: IconName,
+    label: &str,
+    success: bool,
+    key_hint: Option<&'static str>,
+    tooltip: Option<&str>,
+) -> Response {
+    let fg = Color::hex(if success { SUCCESS } else { p.ink });
+    let icon_fg = Color::hex(if success { SUCCESS } else { p.ink_soft });
+    let bg = Color::hex(if success { SUCCESS_SOFT } else { p.surface });
+    let border = Color::hex(if success { SUCCESS_LINE } else { p.line });
+    let hover_bg = Color::hex(if success { SUCCESS_SOFT } else { p.source_bg });
+    let hover_border = Color::hex(if success { SUCCESS_LINE } else { p.line_strong });
+    let (_, resp) = ui
+        .row()
+        .center()
+        .gap(6)
+        .h(30)
+        .px(11)
+        .rounded(8)
+        .bg(bg)
+        .border(1, border)
+        .shadow(4, 1, Color::hex(p.ink).alpha(0.045))
+        .hover(|s| s.bg(hover_bg).border(1, hover_border))
+        .children_with_response(|ui| {
+            ui.icon(icon).size(14).text_color(icon_fg);
+            ui.text(label).text_size(12.5).font_medium().text_color(fg);
+            if let Some(key) = key_hint {
+                keycap(ui, p, key);
+            }
+        });
+    if resp.hovered() {
+        ui.set_cursor(CursorIcon::Pointer);
+    }
+    if let Some(tip) = tooltip {
+        ui.tooltip(&resp, tip);
+    }
+    resp
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -420,16 +359,16 @@ fn quiet_action_pill(
         .row()
         .center()
         .gap(5)
-        .h(30)
-        .when(label.is_some(), |r| r.px(10))
-        .when(label.is_none(), |r| r.w(30))
-        .rounded(8)
+        .h(28)
+        .when(label.is_some(), |r| r.px(9))
+        .when(label.is_none(), |r| r.w(28))
+        .rounded(7)
         .bg(bg)
         .border(1, border)
         .disabled(disabled)
         .when(!disabled, |r| r.hover(|s| s.bg(hover_bg)));
     let (_, resp) = container.children_with_response(|ui| {
-        ui.icon(icon).size(15).text_color(fg);
+        ui.icon(icon).size(14.5).text_color(fg);
         if let Some(text) = label {
             ui.text(text).text_size(12.5).font_medium().text_color(fg);
         }
@@ -451,7 +390,7 @@ fn header_icon_btn(
     danger_hover: bool,
     tooltip: &str,
 ) -> Response {
-    let fg = Color::hex(if active { p.accent } else { p.ink_soft });
+    let fg = Color::hex(if active { p.accent } else { p.muted });
     let bg = if active {
         Color::hex(p.accent_soft)
     } else {
@@ -469,6 +408,13 @@ fn header_icon_btn(
     } else {
         Color::hex(p.canvas)
     };
+    let hover_border = if danger_hover {
+        Color::hex(DANGER_LINE)
+    } else if active {
+        Color::hex(p.accent_line)
+    } else {
+        Color::hex(p.line).alpha(0.0)
+    };
     let (_, resp) = ui
         .row()
         .center()
@@ -476,9 +422,9 @@ fn header_icon_btn(
         .rounded(8)
         .bg(bg)
         .border(1, border)
-        .hover(|s| s.bg(hover_bg))
+        .hover(|s| s.bg(hover_bg).border(1, hover_border))
         .children_with_response(|ui| {
-            ui.icon(icon).size(16).text_color(fg);
+            ui.icon(icon).size(15.5).text_color(fg);
         });
     if resp.hovered() {
         ui.set_cursor(CursorIcon::Pointer);
@@ -495,101 +441,55 @@ fn primary_pill_btn(
     danger: bool,
     tooltip: Option<&str>,
 ) -> Response {
-    let (bg, border, fg, hover_bg, active_bg, icon_size) = if danger {
-        (
-            Color::hex(DANGER_SOFT),
-            Color::hex(DANGER_LINE),
-            Color::hex(DANGER),
-            Color::hex(0xf8d4de),
-            Color::hex(0xf3c0ce),
-            13.5,
-        )
+    let (_, resp) = if danger {
+        let fg = Color::hex(DANGER);
+        ui.row()
+            .center()
+            .gap(6)
+            .h(32)
+            .px(13)
+            .rounded(9)
+            .bg(Color::hex(DANGER_SOFT))
+            .border(1, Color::hex(DANGER_LINE))
+            .hover(|s| s.bg(Color::hex(0xfee2e2)).border(1, Color::hex(0xfca5a5)))
+            .active(|s| s.bg(Color::hex(0xfecaca)))
+            .children_with_response(|ui| {
+                ui.icon(icon).size(13.5).text_color(fg);
+                ui.text(label)
+                    .text_size(13.0)
+                    .font_semibold()
+                    .text_color(fg);
+            })
     } else {
-        (
-            Color::hex(p.accent),
-            Color::hex(p.accent),
-            Color::hex(0xffffff),
-            Color::hex(p.accent_hover),
-            Color::hex(p.accent_active),
-            15.0,
-        )
+        let fg = Color::hex(0xffffff);
+        ui.row()
+            .center()
+            .gap(6)
+            .h(32)
+            .px(14)
+            .rounded(9)
+            .bg_gradient(Gradient::linear(
+                180.0,
+                Color::hex(p.primary_top),
+                Color::hex(p.primary),
+            ))
+            .border(1, Color::hex(p.primary))
+            .shadow(6, 2, Color::hex(p.ink).alpha(0.14))
+            .hover(|s| s.bg(Color::hex(p.primary_hover)))
+            .active(|s| s.bg(Color::hex(p.primary_active)))
+            .children_with_response(|ui| {
+                ui.icon(icon).size(14.5).text_color(fg);
+                ui.text(label)
+                    .text_size(13.0)
+                    .font_semibold()
+                    .text_color(fg);
+            })
     };
-    let (_, resp) = ui
-        .row()
-        .center()
-        .gap(6)
-        .h(32)
-        .px(13)
-        .rounded(8)
-        .bg(bg)
-        .border(1, border)
-        .hover(|s| s.bg(hover_bg))
-        .active(|s| s.bg(active_bg))
-        .children_with_response(|ui| {
-            ui.icon(icon).size(icon_size).text_color(fg);
-            ui.text(label).text_size(13.0).font_medium().text_color(fg);
-        });
     if resp.hovered() {
         ui.set_cursor(CursorIcon::Pointer);
     }
     if let Some(tip) = tooltip {
         ui.tooltip(&resp, tip);
-    }
-    resp
-}
-
-fn theme_chip(
-    ui: &mut Ui<'_>,
-    preset: ThemePreset,
-    selected: bool,
-    current_p: Palette,
-) -> Response {
-    let tp = preset.palette();
-    let bg = Color::hex(if selected {
-        tp.accent_soft
-    } else {
-        current_p.surface
-    });
-    let border = Color::hex(if selected {
-        tp.accent_ring
-    } else {
-        current_p.line
-    });
-    let fg = Color::hex(if selected {
-        tp.accent
-    } else {
-        current_p.ink_soft
-    });
-    let (_, resp) = ui
-        .row()
-        .gap(7)
-        .h(32)
-        .px(11)
-        .rounded(8)
-        .bg(bg)
-        .border(1, border)
-        .hover(|s| {
-            s.bg(Color::hex(tp.accent_soft))
-                .border(1, Color::hex(tp.accent_line))
-        })
-        .children_with_response(|ui| {
-            ui.row()
-                .size(12, 12)
-                .rounded_full()
-                .bg(Color::hex(tp.swatch))
-                .border(1, Color::hex(tp.accent));
-            ui.text(preset.label())
-                .text_size(13.5)
-                .font_semibold()
-                .text_color(fg);
-            if selected {
-                ui.icon(IconName::Check)
-                    .size(13.5)
-                    .text_color(Color::hex(tp.accent));
-            }
-        });
-    if resp.hovered() {
-        ui.set_cursor(CursorIcon::Pointer);
     }
     resp
 }
@@ -766,9 +666,6 @@ pub struct PopTranslate {
     show_settings: bool,
     history_panel: Option<HistoryPanel>,
     show_help: bool,
-    show_theme_picker: bool,
-    theme: ThemePreset,
-    pending_theme_apply: Option<ThemePreset>,
     pinned: bool,
     pending_always_on_top: Option<bool>,
     composer_text: String,
@@ -830,7 +727,6 @@ impl PopTranslate {
             })
         });
         let (tx, rx) = async_channel::unbounded();
-        let theme = ThemePreset::from_id(&config.theme);
         let model_draft = if tab == Tab::Vision {
             config.vision_model.clone()
         } else {
@@ -868,9 +764,6 @@ impl PopTranslate {
             show_settings,
             history_panel: None,
             show_help: false,
-            show_theme_picker: false,
-            theme,
-            pending_theme_apply: None,
             pinned: false,
             pending_always_on_top: None,
             composer_text: String::new(),
@@ -926,7 +819,7 @@ impl PopTranslate {
     }
 
     fn palette(&self) -> Palette {
-        self.theme.palette()
+        WHITE_PALETTE
     }
 
     fn pulse_phase(&self) -> u8 {
@@ -950,26 +843,6 @@ impl PopTranslate {
             self.request_focus(FocusTarget::Input(InputKind::Composer));
         } else {
             self.request_focus(FocusTarget::Clear);
-        }
-    }
-
-    fn select_theme(&mut self, preset: ThemePreset, show_toast: bool) {
-        if self.theme == preset {
-            return;
-        }
-        self.theme = preset;
-        self.config.theme = preset.id().into();
-        self.pending_theme_apply = Some(preset);
-        if self.config.has_api_key() {
-            let _ = self.config.save(&self.directory);
-        }
-        self.touch();
-        if show_toast {
-            self.show_notice(
-                format!("主题已切换：{}", preset.label()),
-                NoticeKind::Info,
-                Some(Duration::from_millis(1600)),
-            );
         }
     }
 
@@ -1033,7 +906,6 @@ impl PopTranslate {
             load_job: Some(load_job),
         });
         self.show_help = false;
-        self.show_theme_picker = false;
         self.request_focus(FocusTarget::Clear);
     }
 
@@ -1543,7 +1415,7 @@ impl PopTranslate {
             model: self.text_model_draft.trim().into(),
             vision_model: self.vision_model_draft.trim().into(),
             timeout: self.config.timeout,
-            theme: self.theme.id().into(),
+            theme: self.config.theme.clone(),
         };
         match config.save(&self.directory) {
             Ok(()) => {
@@ -1902,7 +1774,6 @@ impl PopTranslate {
         let has_rects = pill.is_some();
 
         let mut clicked_tab = None;
-        let mut clicked_theme = false;
         let mut clicked_pin = false;
         let mut clicked_history = false;
         let mut clicked_settings = false;
@@ -1912,38 +1783,41 @@ impl PopTranslate {
 
         ui.row()
             .w_fill()
-            .h(50)
-            .px(if narrow { 6 } else { 12 })
-            .gap(if narrow { 4 } else { 8 })
+            .h(52)
+            .px(if narrow { 8 } else { 14 })
+            .gap(if narrow { 6 } else { 10 })
             .bg(Color::hex(p.chrome))
             .drag_window()
             .children(|ui| {
-                // Brand emblem & drag anchor
+                // Machined obsidian brand emblem & drag anchor
                 let (_, drag_resp) = ui
                     .row()
                     .center()
                     .size(30, 30)
-                    .rounded(8)
-                    .bg(Color::hex(p.accent_soft))
-                    .border(1, Color::hex(p.accent_line))
+                    .rounded(9)
+                    .bg_gradient(Gradient::linear(
+                        180.0,
+                        Color::hex(p.primary_top),
+                        Color::hex(p.primary),
+                    ))
+                    .shadow(6, 2, Color::hex(p.ink).alpha(0.14))
                     .drag_window()
                     .children_with_response(|ui| {
                         ui.icon(IconName::Sparkle)
-                            .size(16)
-                            .text_color(Color::hex(p.accent));
+                            .size(15)
+                            .text_color(Color::hex(0xffffff));
                     });
                 if drag_resp.hovered() {
                     ui.set_cursor(CursorIcon::Move);
                 }
                 ui.tooltip(&drag_resp, "拖动窗口");
 
-                // Animated segmented tab pill bar
+                // Recessed porcelain tab track with elevated floating white pill
                 ui.row()
                     .p(3)
-                    .rounded(10)
+                    .rounded(11)
                     .bg(Color::hex(p.canvas))
-                    .border(1, Color::hex(p.line))
-                    .when(self.show_settings || show_history, |r| r.opacity(0.68))
+                    .when(self.show_settings || show_history, |r| r.opacity(0.62))
                     .children(|ui| {
                         ui.row().gap(2).children(|ui| {
                             ui.key("header-tab-pill", |ui| {
@@ -1957,33 +1831,38 @@ impl PopTranslate {
                                         .bottom(0)
                                         .left(pill_left)
                                         .w(pill_width)
-                                        .rounded(7)
+                                        .rounded(8)
                                         .bg(Color::hex(p.surface))
-                                        .border(1, Color::hex(p.accent_line));
+                                        .border(1, Color::hex(p.ink).alpha(0.06))
+                                        .shadow(6, 1.5, Color::hex(p.ink).alpha(0.08));
                                 }
                             });
                             for (n, tab) in TABS.into_iter().enumerate() {
                                 let resp = ui.key(("header-tab", n), |ui| {
-                                    let active = !self.show_settings && self.tab == tab;
+                                    let active =
+                                        !self.show_settings && !show_history && self.tab == tab;
                                     let bg_busy = !active && self.pages[n].state.loading;
-                                    let fg = Color::hex(if active { p.accent } else { p.ink_soft });
+                                    let text_fg = Color::hex(if active { p.ink } else { p.muted });
+                                    let icon_fg =
+                                        Color::hex(if active { p.accent } else { p.muted });
                                     let item = ui
                                         .row()
                                         .center()
-                                        .gap(5)
+                                        .gap(5.5)
                                         .h(30)
-                                        .px(if narrow { 5 } else { 11 })
-                                        .rounded(7)
+                                        .px(if narrow { 7 } else { 12 })
+                                        .rounded(8)
                                         .when(active && !has_rects && !show_history, |r| {
                                             r.bg(Color::hex(p.surface))
-                                                .border(1, Color::hex(p.accent_line))
+                                                .border(1, Color::hex(p.ink).alpha(0.06))
+                                                .shadow(6, 1.5, Color::hex(p.ink).alpha(0.08))
                                         })
                                         .when(!active, |r| {
-                                            r.hover(|s| s.bg(Color::hex(p.accent).alpha(0.10)))
+                                            r.hover(|s| s.bg(Color::hex(p.ink).alpha(0.045)))
                                         });
                                     let (_, resp) = item.children_with_response(|ui| {
                                         if !narrow {
-                                            ui.icon(tab_icon(tab)).size(14.5).text_color(fg);
+                                            ui.icon(tab_icon(tab)).size(14).text_color(icon_fg);
                                         }
                                         ui.text(tab.label())
                                             .text_size(12.5)
@@ -1992,7 +1871,7 @@ impl PopTranslate {
                                             } else {
                                                 FontWeight::MEDIUM
                                             })
-                                            .text_color(fg);
+                                            .text_color(text_fg);
                                         if bg_busy {
                                             ui.row()
                                                 .absolute()
@@ -2024,22 +1903,8 @@ impl PopTranslate {
 
                 ui.spacer();
 
-                // Right utility icons
+                // Streamlined utility icons
                 ui.row().gap(2).children(|ui| {
-                    if !narrow {
-                        let resp = header_icon_btn(
-                            ui,
-                            p,
-                            IconName::Palette,
-                            self.show_theme_picker,
-                            false,
-                            "切换主题配色",
-                        );
-                        self.record_rect("theme-picker", resp.rect());
-                        if resp.clicked() {
-                            clicked_theme = true;
-                        }
-                    }
                     let pin_tip = tooltip_label(
                         if self.pinned {
                             "取消固定"
@@ -2082,7 +1947,7 @@ impl PopTranslate {
                         clicked_help = true;
                     }
 
-                    ui.row().w(1).h(16).mx(3).bg(Color::hex(p.line));
+                    ui.row().w(1).h(14).mx(4).bg(Color::hex(p.line));
 
                     let close_tip = tooltip_label("关闭", Some("Esc"));
                     let close_resp =
@@ -2093,8 +1958,8 @@ impl PopTranslate {
                     }
                 });
             });
-        // Header bottom border
-        ui.row().w_fill().h(1).bg(Color::hex(p.line));
+        // Hairline header separator
+        ui.row().w_fill().h(1).bg(Color::hex(p.line_soft));
 
         // Record measured tab rects for smooth sliding pill indicator
         if measured_tabs.iter().all(|r| r.w > 0.5) {
@@ -2120,14 +1985,6 @@ impl PopTranslate {
         if let Some(tab) = clicked_tab {
             self.switch_tab(tab);
         }
-        if clicked_theme {
-            self.close_history();
-            self.show_theme_picker = !self.show_theme_picker;
-            if self.show_theme_picker {
-                self.show_help = false;
-            }
-            self.touch();
-        }
         if clicked_pin {
             self.pin();
         }
@@ -2139,7 +1996,6 @@ impl PopTranslate {
             self.close_history();
             self.show_settings = was_browsing || !self.show_settings;
             if self.show_settings {
-                self.show_theme_picker = false;
                 self.request_focus(FocusTarget::Input(InputKind::KeyInput));
             } else {
                 self.focus_page();
@@ -2149,56 +2005,10 @@ impl PopTranslate {
         if clicked_help {
             self.close_history();
             self.show_help = !self.show_help;
-            if self.show_help {
-                self.show_theme_picker = false;
-            }
             self.touch();
         }
         if clicked_close {
             ui.quit();
-        }
-    }
-
-    fn render_theme_drawer(&mut self, ui: &mut Ui<'_>) {
-        let p = self.palette();
-        let prog = ui.animate_with(
-            "theme-drawer",
-            if self.show_theme_picker { 1.0 } else { 0.0 },
-            reveal_motion(),
-        );
-        if prog <= 0.01 {
-            return;
-        }
-        let mut chosen = None;
-        ui.column()
-            .w_fill()
-            .bg(Color::hex(p.chrome))
-            .opacity(prog)
-            .children(|ui| {
-                ui.flow().w_fill().px(16).py(10).gap(8).children(|ui| {
-                    ui.row().gap(5).pr(4).children(|ui| {
-                        ui.icon(IconName::Palette)
-                            .size(14.5)
-                            .text_color(Color::hex(p.accent));
-                        ui.text("主题")
-                            .text_size(13.5)
-                            .font_semibold()
-                            .text_color(Color::hex(p.muted));
-                    });
-                    for (idx, preset) in THEME_PRESETS.into_iter().enumerate() {
-                        let resp = theme_chip(ui, preset, self.theme == preset, p);
-                        #[cfg(all(test, feature = "ui-tests"))]
-                        self.record_rect(format!("theme-opt-{idx}"), resp.rect());
-                        if resp.clicked() {
-                            chosen = Some(preset);
-                        }
-                        let _ = idx;
-                    }
-                });
-                ui.row().w_fill().h(1).bg(Color::hex(p.line));
-            });
-        if let Some(preset) = chosen {
-            self.select_theme(preset, true);
         }
     }
 
@@ -2214,11 +2024,11 @@ impl PopTranslate {
         }
         ui.column()
             .w_fill()
-            .bg(Color::hex(p.chrome))
+            .bg(Color::hex(p.source_bg))
             .opacity(prog)
             .children(|ui| {
-                ui.column().w_fill().px(16).py(12).gap(8).children(|ui| {
-                    ui.flow().w_fill().gap_x(12).gap_y(6).children(|ui| {
+                ui.column().w_fill().px(18).py(12).gap(10).children(|ui| {
+                    ui.flow().w_fill().gap_x(14).gap_y(8).children(|ui| {
                         shortcut_item(ui, p, "S", "翻译");
                         shortcut_item(ui, p, "W", "解释");
                         shortcut_item(ui, p, "C", "对话");
@@ -2234,17 +2044,17 @@ impl PopTranslate {
                     });
                     ui.row().w_fill().gap(6).children(|ui| {
                         ui.icon(IconName::Info)
-                            .size(14)
-                            .text_color(Color::hex(p.muted));
+                            .size(13.5)
+                            .text_color(Color::hex(p.faint));
                         ui.text(
                             "输入框聚焦时自动暂停单键快捷键 · Ctrl+Enter 应用编辑 · 3 分钟无操作自动关闭",
                         )
-                        .text_size(12.5)
+                        .text_size(12.0)
                         .font_medium()
                         .text_color(Color::hex(p.muted));
                     });
                 });
-                ui.row().w_fill().h(1).bg(Color::hex(p.line));
+                ui.row().w_fill().h(1).bg(Color::hex(p.line_soft));
             });
     }
 
@@ -2266,13 +2076,13 @@ impl PopTranslate {
         let Some((text, kind)) = displayed else {
             return;
         };
-        let (bg_col, border_col, fg_col, icon) = match kind {
-            NoticeKind::Success => (SUCCESS_SOFT, SUCCESS_LINE, SUCCESS, IconName::Check),
-            NoticeKind::Error => (DANGER_SOFT, DANGER_LINE, DANGER, IconName::Alert),
-            NoticeKind::Info => (p.surface, p.accent_line, p.accent, IconName::Info),
+        let (bg_col, border_col, fg_col, icon_col, icon) = match kind {
+            NoticeKind::Success => (p.surface, SUCCESS_LINE, p.ink, SUCCESS, IconName::Check),
+            NoticeKind::Error => (DANGER_SOFT, DANGER_LINE, DANGER, DANGER, IconName::Alert),
+            NoticeKind::Info => (p.surface, p.line, p.ink, p.accent, IconName::Info),
         };
         let (win_w, _) = ui.window_size();
-        let y = 58.0 - 8.0 * (1.0 - prog);
+        let y = 60.0 - 8.0 * (1.0 - prog);
         let mut dismiss = false;
         ui.overlay(Place::At(0.0, y))
             .w(win_w)
@@ -2283,17 +2093,17 @@ impl PopTranslate {
                     .row()
                     .max_w(480)
                     .px(14)
-                    .py(7)
-                    .gap(7)
+                    .py(8)
+                    .gap(8)
                     .rounded_full()
                     .bg(Color::hex(bg_col))
                     .border(1, Color::hex(border_col))
-                    .shadow(10, 4, Color::hex(p.ink).alpha(0.14 * prog))
+                    .shadow(16, 5, Color::hex(p.ink).alpha(0.11 * prog))
                     .opacity(prog)
                     .children_with_response(|ui| {
-                        ui.icon(icon).size(15).text_color(Color::hex(fg_col));
+                        ui.icon(icon).size(14.5).text_color(Color::hex(icon_col));
                         ui.text(&text)
-                            .text_size(13.5)
+                            .text_size(13.0)
                             .font_semibold()
                             .text_color(Color::hex(fg_col));
                     });
@@ -2321,41 +2131,53 @@ impl PopTranslate {
             .fill()
             .center()
             .p(16)
-            .bg(Color::hex(0x15101e).alpha(0.53))
+            .bg(Color::hex(0x0f172a).alpha(0.38))
             .children(|ui| {
                 let (_, card_resp) = ui
                     .column()
                     .w_fill()
-                    .max_w(440)
-                    .p(20)
+                    .max_w(432)
+                    .p(22)
                     .gap(16)
-                    .rounded(14)
+                    .rounded(16)
                     .bg(Color::hex(p.surface))
-                    .border(1, Color::hex(p.accent_line))
-                    .shadow(18, 6, Color::hex(p.ink).alpha(0.18))
+                    .border(1, Color::hex(p.line))
+                    .shadow(24, 8, Color::hex(p.ink).alpha(0.16))
                     .children_with_response(|ui| {
-                        ui.text("确认发送长文本")
-                            .text_size(18)
-                            .font_bold()
-                            .text_color(Color::hex(p.ink));
+                        ui.row().w_fill().gap(10).children(|ui| {
+                            ui.row()
+                                .center()
+                                .size(34, 34)
+                                .rounded(10)
+                                .bg(Color::hex(p.accent_soft))
+                                .border(1, Color::hex(p.accent_line))
+                                .children(|ui| {
+                                    ui.icon(IconName::Alert)
+                                        .size(16)
+                                        .text_color(Color::hex(p.accent));
+                                });
+                            ui.text("确认发送长文本")
+                                .text_size(17)
+                                .font_bold()
+                                .text_color(Color::hex(p.ink));
+                        });
                         ui.text(format_args!(
                             "即将向模型发送 {} 字（含上下文及对话历史），超过 {} 字。确认后才会上传。按 Enter 确认，Esc 取消。",
                             characters,
                             Request::TEXT_CONFIRMATION_LIMIT
                         ))
-                        .text_size(14)
+                        .text_size(13.5)
                         .line_height(22)
                         .text_color(Color::hex(p.ink_soft))
                         .w_fill();
                         ui.row().w_fill().justify_end().gap(8).children(|ui| {
-                            let cancel_resp = quiet_action_pill(
+                            let cancel_resp = elevated_white_pill(
                                 ui,
                                 p,
                                 IconName::Close,
-                                Some("取消"),
+                                "取消",
                                 false,
-                                false,
-                                false,
+                                None,
                                 None,
                             );
                             self.record_rect("upload-cancel", cancel_resp.rect());
@@ -2410,31 +2232,45 @@ impl PopTranslate {
         ui.column()
             .w_fill()
             .px(13)
-            .py(9)
-            .rounded(10)
+            .py(10)
+            .rounded(11)
             .bg(Color::hex(p.source_bg))
             .border(1, Color::hex(p.line))
-            .hover(|s| s.border(1, Color::hex(p.accent_line)))
+            .hover(|s| s.border(1, Color::hex(p.line_strong)))
             .children(|ui| {
-                let (_, header_resp) = ui.row().w_fill().gap(7).children_with_response(|ui| {
-                    ui.icon(IconName::Lightbulb)
-                        .size(15.5)
-                        .text_color(Color::hex(p.accent));
+                let (_, header_resp) = ui.row().w_fill().gap(8).children_with_response(|ui| {
+                    ui.row()
+                        .center()
+                        .size(22, 22)
+                        .rounded(6)
+                        .bg(Color::hex(p.accent_soft))
+                        .children(|ui| {
+                            ui.icon(IconName::Lightbulb)
+                                .size(13)
+                                .text_color(Color::hex(p.accent));
+                        });
                     if streaming_reasoning {
                         live_dot(ui, p.accent, pulse_opacity(pulse_phase));
                         ui.text("正在深度思考…")
-                            .text_size(13.5)
+                            .text_size(13)
                             .font_semibold()
                             .text_color(Color::hex(p.accent));
                     } else {
                         ui.text("思考过程")
-                            .text_size(13.5)
+                            .text_size(13)
                             .font_semibold()
                             .text_color(Color::hex(p.ink));
-                        ui.text(format_args!("{char_count} 字"))
-                            .text_size(13)
-                            .font_medium()
-                            .text_color(Color::hex(p.muted));
+                        ui.row()
+                            .px(7)
+                            .py(1)
+                            .rounded_full()
+                            .bg(Color::hex(p.canvas))
+                            .children(|ui| {
+                                ui.text(format_args!("{char_count} 字"))
+                                    .text_size(11.5)
+                                    .font_medium()
+                                    .text_color(Color::hex(p.muted));
+                            });
                     }
                     ui.spacer();
                     ui.icon(if expanded {
@@ -2442,8 +2278,8 @@ impl PopTranslate {
                     } else {
                         IconName::ChevronRight
                     })
-                    .size(15)
-                    .text_color(Color::hex(p.ink_soft));
+                    .size(14.5)
+                    .text_color(Color::hex(p.muted));
                 });
                 if header_resp.hovered() {
                     ui.set_cursor(CursorIcon::Pointer);
@@ -2458,12 +2294,16 @@ impl PopTranslate {
                     ui.column()
                         .w_fill()
                         .pt(8)
-                        .mt(7)
+                        .mt(8)
                         .opacity(prog)
                         .children(|ui| {
-                            ui.row().w_fill().h(1).mb(8).bg(Color::hex(p.line_soft));
+                            ui.row().w_fill().h(1).mb(9).bg(Color::hex(p.line_soft));
                             ui.row().w_fill().items_stretch().gap(11).children(|ui| {
-                                ui.column().w(2).h_fill().bg(Color::hex(p.accent_line));
+                                ui.column()
+                                    .w(2.5)
+                                    .h_fill()
+                                    .rounded(2)
+                                    .bg(Color::hex(p.accent_line));
                                 ui.column().w_fill().children(|ui| {
                                     let style = markdown_style(p, 13.0, 24.0);
                                     let style = MarkdownStyle {
@@ -2483,6 +2323,7 @@ impl PopTranslate {
     fn render_source_block(&mut self, ui: &mut Ui<'_>) {
         let p = self.palette();
         let (_, win_h) = ui.window_size();
+        let compact = win_h < 380.0;
         let expanded_height = (win_h * 0.25).min(140.0);
         // Keep a full output line visible even at the minimum window height.
         let preview_lines = if win_h < 340.0 {
@@ -2509,169 +2350,188 @@ impl PopTranslate {
         let mut do_edit = false;
         let mut measured_overflow = self.source_overflow;
 
+        // Inset alabaster source card resting on pure white canvas
         ui.column()
             .w_fill()
-            .gap(8)
-            .px(20)
-            .py(12)
-            .bg(Color::hex(p.source_bg))
+            .px(if compact { 12 } else { 16 })
+            .pt(if compact { 6 } else { 12 })
+            .pb(if compact { 2 } else { 4 })
+            .bg(Color::hex(p.surface))
             .children(|ui| {
-                ui.row().w_fill().gap(4).children(|ui| {
-                    ui.row().gap(7).children(|ui| {
-                        ui.text("原文")
-                            .text_size(11.5)
-                            .font_medium()
-                            .text_color(Color::hex(p.muted));
-                        if char_count > 0 {
-                            ui.text(format_args!("{char_count} 字"))
-                                .text_size(11.5)
-                                .text_color(Color::hex(p.faint));
-                        }
-                    });
-                    ui.spacer();
-                    if self.source_overflow || self.source_expanded {
-                        let (_, exp_resp) = ui
-                            .row()
-                            .center()
-                            .gap(3.5)
-                            .h(28)
-                            .px(8)
-                            .rounded(7)
-                            .hover(|s| s.bg(Color::hex(p.canvas)))
-                            .children_with_response(|ui| {
-                                ui.text(if self.source_expanded {
-                                    "收起"
-                                } else {
-                                    "展开"
-                                })
-                                .text_size(12)
-                                .font_medium()
-                                .text_color(Color::hex(p.ink_soft));
-                                ui.icon(if self.source_expanded {
-                                    IconName::ChevronUp
-                                } else {
-                                    IconName::ChevronDown
-                                })
-                                .size(14)
-                                .text_color(Color::hex(p.ink_soft));
+                ui.column()
+                    .w_fill()
+                    .gap(if compact { 5 } else { 7 })
+                    .px(if compact { 12 } else { 15 })
+                    .py(if compact { 7 } else { 11 })
+                    .rounded(12)
+                    .bg(Color::hex(p.source_bg))
+                    .border(1, Color::hex(p.line))
+                    .children(|ui| {
+                        ui.row().w_fill().gap(4).children(|ui| {
+                            ui.row().gap(7).children(|ui| {
+                                ui.text("原文")
+                                    .text_size(11.5)
+                                    .font_semibold()
+                                    .text_color(Color::hex(p.muted));
+                                if char_count > 0 {
+                                    ui.row()
+                                        .px(7)
+                                        .py(1)
+                                        .rounded_full()
+                                        .bg(Color::hex(p.canvas))
+                                        .children(|ui| {
+                                            ui.text(format_args!("{char_count} 字"))
+                                                .text_size(11.0)
+                                                .font_medium()
+                                                .text_color(Color::hex(p.muted));
+                                        });
+                                }
                             });
-                        if exp_resp.hovered() {
-                            ui.set_cursor(CursorIcon::Pointer);
-                        }
-                        self.record_rect("expand-source", exp_resp.rect());
-                        if exp_resp.clicked() {
-                            toggle_expand = true;
-                        }
-                    }
-
-                    let copy_resp = quiet_action_pill(
-                        ui,
-                        p,
-                        if source_copied {
-                            IconName::Check
-                        } else {
-                            IconName::Copy
-                        },
-                        None,
-                        false,
-                        source_copied,
-                        source_empty,
-                        Some("复制原文"),
-                    );
-                    if !source_empty && copy_resp.clicked() {
-                        do_copy = true;
-                    }
-
-                    let search_tip = tooltip_label("联网搜索", Some("F"));
-                    let search_resp = quiet_action_pill(
-                        ui,
-                        p,
-                        IconName::Search,
-                        None,
-                        false,
-                        false,
-                        source_empty,
-                        Some(&search_tip),
-                    );
-                    if !source_empty && search_resp.clicked() {
-                        do_search = true;
-                    }
-
-                    let edit_tip = tooltip_label("编辑原文", Some("E"));
-                    let edit_resp = quiet_action_pill(
-                        ui,
-                        p,
-                        IconName::Edit,
-                        None,
-                        false,
-                        false,
-                        false,
-                        Some(&edit_tip),
-                    );
-                    self.record_rect("edit-source", edit_resp.rect());
-                    if edit_resp.clicked() {
-                        do_edit = true;
-                    }
-                });
-
-                // Source preview area
-                let (_, preview_box_resp) = ui.column().w_fill().children_with_response(|ui| {
-                    let scrollbar = if self.source_expanded {
-                        Scrollbar::Auto
-                    } else {
-                        Scrollbar::Never
-                    };
-                    let (_, preview_resp) = ui
-                        .scroll()
-                        .w_fill()
-                        .max_h(animated_max_h)
-                        .scrollbar(scrollbar)
-                        .children_with_response(|ui| {
-                            if source_empty {
-                                let (_, click_resp) =
-                                    ui.row().w_fill().children_with_response(|ui| {
-                                        ui.text("点击编辑或按 E 输入原文…")
-                                            .text_size(SOURCE_FONT_SIZE)
-                                            .line_height(SOURCE_LINE_HEIGHT)
-                                            .text_color(Color::hex(p.faint))
-                                            .w_fill();
+                            ui.spacer();
+                            if self.source_overflow || self.source_expanded {
+                                let (_, exp_resp) = ui
+                                    .row()
+                                    .center()
+                                    .gap(3.5)
+                                    .h(26)
+                                    .px(8)
+                                    .rounded(7)
+                                    .hover(|s| s.bg(Color::hex(p.canvas)))
+                                    .children_with_response(|ui| {
+                                        ui.text(if self.source_expanded {
+                                            "收起"
+                                        } else {
+                                            "展开"
+                                        })
+                                        .text_size(12)
+                                        .font_medium()
+                                        .text_color(Color::hex(p.ink_soft));
+                                        ui.icon(if self.source_expanded {
+                                            IconName::ChevronUp
+                                        } else {
+                                            IconName::ChevronDown
+                                        })
+                                        .size(13.5)
+                                        .text_color(Color::hex(p.ink_soft));
                                     });
-                                if click_resp.hovered() {
+                                if exp_resp.hovered() {
                                     ui.set_cursor(CursorIcon::Pointer);
                                 }
-                                if click_resp.clicked() {
-                                    do_edit = true;
+                                self.record_rect("expand-source", exp_resp.rect());
+                                if exp_resp.clicked() {
+                                    toggle_expand = true;
                                 }
-                            } else {
-                                ui.text(&self.source)
-                                    .text_size(SOURCE_FONT_SIZE)
-                                    .line_height(SOURCE_LINE_HEIGHT)
-                                    .text_color(Color::hex(p.ink_soft))
-                                    .selectable()
-                                    .w_fill();
+                            }
+
+                            let copy_resp = quiet_action_pill(
+                                ui,
+                                p,
+                                if source_copied {
+                                    IconName::Check
+                                } else {
+                                    IconName::Copy
+                                },
+                                None,
+                                false,
+                                source_copied,
+                                source_empty,
+                                Some("复制原文"),
+                            );
+                            if !source_empty && copy_resp.clicked() {
+                                do_copy = true;
+                            }
+
+                            let search_tip = tooltip_label("联网搜索", Some("F"));
+                            let search_resp = quiet_action_pill(
+                                ui,
+                                p,
+                                IconName::Search,
+                                None,
+                                false,
+                                false,
+                                source_empty,
+                                Some(&search_tip),
+                            );
+                            if !source_empty && search_resp.clicked() {
+                                do_search = true;
+                            }
+
+                            let edit_tip = tooltip_label("编辑原文", Some("E"));
+                            let edit_resp = quiet_action_pill(
+                                ui,
+                                p,
+                                IconName::Edit,
+                                None,
+                                false,
+                                false,
+                                false,
+                                Some(&edit_tip),
+                            );
+                            self.record_rect("edit-source", edit_resp.rect());
+                            if edit_resp.clicked() {
+                                do_edit = true;
                             }
                         });
-                    if !self.source_expanded {
-                        ui.set_scroll_offset(&preview_resp, 0.0);
-                    }
-                    if let Some(metrics) = ui.scroll_metrics(&preview_resp) {
-                        measured_overflow =
-                            !source_empty && metrics.extent > collapsed_height + 0.5;
-                    }
 
-                    if self.source_overflow && !self.source_expanded {
-                        ui.row().absolute().bottom(0).inset_x(0).h(20).bg_gradient(
-                            Gradient::linear(
-                                180.0,
-                                Color::hex(p.source_bg).alpha(0.0),
-                                Color::hex(p.source_bg),
-                            ),
-                        );
-                    }
-                });
-                self.record_rect("source-preview", preview_box_resp.rect());
+                        // Source preview area
+                        let (_, preview_box_resp) =
+                            ui.column().w_fill().children_with_response(|ui| {
+                                let scrollbar = if self.source_expanded {
+                                    Scrollbar::Auto
+                                } else {
+                                    Scrollbar::Never
+                                };
+                                let (_, preview_resp) = ui
+                                    .scroll()
+                                    .w_fill()
+                                    .max_h(animated_max_h)
+                                    .scrollbar(scrollbar)
+                                    .children_with_response(|ui| {
+                                        if source_empty {
+                                            let (_, click_resp) =
+                                                ui.row().w_fill().children_with_response(|ui| {
+                                                    ui.text("点击编辑或按 E 输入原文…")
+                                                        .text_size(SOURCE_FONT_SIZE)
+                                                        .line_height(SOURCE_LINE_HEIGHT)
+                                                        .text_color(Color::hex(p.faint))
+                                                        .w_fill();
+                                                });
+                                            if click_resp.hovered() {
+                                                ui.set_cursor(CursorIcon::Pointer);
+                                            }
+                                            if click_resp.clicked() {
+                                                do_edit = true;
+                                            }
+                                        } else {
+                                            ui.text(&self.source)
+                                                .text_size(SOURCE_FONT_SIZE)
+                                                .line_height(SOURCE_LINE_HEIGHT)
+                                                .text_color(Color::hex(p.ink_soft))
+                                                .selectable()
+                                                .w_fill();
+                                        }
+                                    });
+                                if !self.source_expanded {
+                                    ui.set_scroll_offset(&preview_resp, 0.0);
+                                }
+                                if let Some(metrics) = ui.scroll_metrics(&preview_resp) {
+                                    measured_overflow =
+                                        !source_empty && metrics.extent > collapsed_height + 0.5;
+                                }
+
+                                if self.source_overflow && !self.source_expanded {
+                                    ui.row().absolute().bottom(0).inset_x(0).h(20).bg_gradient(
+                                        Gradient::linear(
+                                            180.0,
+                                            Color::hex(p.source_bg).alpha(0.0),
+                                            Color::hex(p.source_bg),
+                                        ),
+                                    );
+                                }
+                            });
+                        self.record_rect("source-preview", preview_box_resp.rect());
+                    });
             });
-        ui.row().w_fill().h(1).bg(Color::hex(p.line));
 
         self.source_overflow = measured_overflow;
         if toggle_expand {
@@ -2703,23 +2563,23 @@ impl PopTranslate {
 
         ui.column()
             .fill()
-            .gap(12)
+            .gap(14)
             .p(20)
             .bg(Color::hex(p.surface))
             .children(|ui| {
-                ui.row().w_fill().gap(8).children(|ui| {
+                ui.row().w_fill().gap(9).children(|ui| {
                     ui.row()
                         .center()
-                        .size(28, 28)
-                        .rounded(8)
-                        .bg(Color::hex(p.accent_soft))
+                        .size(30, 30)
+                        .rounded(9)
+                        .bg(Color::hex(p.canvas))
                         .children(|ui| {
                             ui.icon(IconName::Edit)
-                                .size(14)
-                                .text_color(Color::hex(p.accent));
+                                .size(14.5)
+                                .text_color(Color::hex(p.ink));
                         });
                     ui.text("编辑原文")
-                        .text_size(17)
+                        .text_size(16.5)
                         .font_bold()
                         .text_color(Color::hex(p.ink));
                     ui.row()
@@ -2729,9 +2589,9 @@ impl PopTranslate {
                         .bg(Color::hex(p.canvas))
                         .children(|ui| {
                             ui.text(format_args!("{draft_chars} 字"))
-                                .text_size(13)
+                                .text_size(12)
                                 .font_semibold()
-                                .text_color(Color::hex(p.ink_soft));
+                                .text_color(Color::hex(p.muted));
                         });
                     ui.spacer();
                     shortcut_item(ui, p, "Ctrl+Enter", "应用");
@@ -2740,11 +2600,12 @@ impl PopTranslate {
 
                 ui.column()
                     .w_fill()
-                    .p(10)
-                    .rounded(12)
+                    .p(12)
+                    .rounded(13)
                     .bg(Color::hex(p.surface))
-                    .border(1, Color::hex(p.accent_line))
-                    .shadow(6, 2, Color::hex(p.accent).alpha(0.10))
+                    .border(1, Color::hex(p.accent_ring).alpha(0.65))
+                    .ring(3, Color::hex(p.accent_ring).alpha(0.14))
+                    .shadow(10, 3, Color::hex(p.ink).alpha(0.06))
                     .children(|ui| {
                         let body_theme = ui.theme().with_font_size(BODY_FONT_SIZE);
                         let resp = ui.with_theme(body_theme, |ui| {
@@ -2760,7 +2621,9 @@ impl PopTranslate {
                     });
 
                 ui.row().w_fill().justify_end().gap(8).children(|ui| {
-                    if ui.button("取消").ghost().small().clicked() {
+                    let cancel_resp =
+                        elevated_white_pill(ui, p, IconName::Close, "取消", false, None, None);
+                    if cancel_resp.clicked() {
                         do_cancel = true;
                     }
                     let apply_resp =
@@ -2782,8 +2645,9 @@ impl PopTranslate {
     fn render_result_view(&mut self, ui: &mut Ui<'_>) {
         let pal = self.palette();
         let i = index(self.tab);
-        let (win_w, _) = ui.window_size();
+        let (win_w, win_h) = ui.window_size();
         let narrow = win_w < 500.0;
+        let compact = win_h < 380.0;
         let pulse_phase = self.pulse_phase();
 
         let has_content = !self.pages[i].state.result.is_empty()
@@ -2823,87 +2687,111 @@ impl PopTranslate {
             .fill()
             .bg(Color::hex(pal.surface))
             .children(|ui| {
-                // Pinned result header strip — stays accessible while scrolling long output
+                // Pinned result header strip — crisp editorial metadata & elevated Copy action
                 if has_content {
-                    ui.row().w_fill().px(20).pt(12).pb(6).gap(8).children(|ui| {
-                        ui.text(section_title)
-                            .text_size(11.5)
-                            .font_medium()
-                            .text_color(Color::hex(pal.muted));
-                        if cached && !loading {
-                            ui.row()
-                                .gap(4)
-                                .px(8)
-                                .py(2)
-                                .rounded_full()
-                                .bg(Color::hex(SUCCESS_SOFT))
-                                .border(1, Color::hex(SUCCESS_LINE))
-                                .children(|ui| {
-                                    ui.icon(IconName::Check)
-                                        .size(13)
-                                        .text_color(Color::hex(SUCCESS));
-                                    ui.text("本地缓存")
-                                        .text_size(12.5)
-                                        .font_semibold()
-                                        .text_color(Color::hex(SUCCESS));
-                                });
-                        }
-                        if !cached && !loading && !speed.is_empty() && !narrow {
-                            ui.text(&speed)
-                                .text_size(12.5)
-                                .font_medium()
-                                .text_color(Color::hex(pal.faint));
-                        }
-                        if loading {
-                            ui.row()
-                                .gap(6)
-                                .px(9)
-                                .py(3)
-                                .rounded_full()
-                                .bg(Color::hex(pal.accent_soft))
-                                .border(1, Color::hex(pal.accent_line))
-                                .children(|ui| {
-                                    live_dot(
-                                        ui,
-                                        pal.accent,
-                                        if waiting_first {
-                                            pulse_opacity(pulse_phase)
-                                        } else {
-                                            1.0
-                                        },
-                                    );
-                                    ui.text(status_text)
-                                        .text_size(12.5)
-                                        .font_semibold()
-                                        .text_color(Color::hex(pal.accent));
-                                });
-                        }
-                        ui.spacer();
-                        if !result_empty {
-                            let copy_tip = tooltip_label("复制结果", Some("Y"));
-                            let copy_resp = quiet_action_pill(
-                                ui,
-                                pal,
-                                if result_copied {
-                                    IconName::Check
-                                } else {
-                                    IconName::Copy
-                                },
-                                Some(if result_copied { "已复制" } else { "复制" }),
-                                !result_copied,
-                                result_copied,
-                                false,
-                                Some(&copy_tip),
-                            );
-                            self.record_rect("copy-result", copy_resp.rect());
-                            if copy_resp.clicked() {
-                                do_copy = true;
+                    ui.row()
+                        .w_fill()
+                        .px(20)
+                        .pt(if compact { 6 } else { 10 })
+                        .pb(if compact { 4 } else { 6 })
+                        .gap(8)
+                        .children(|ui| {
+                            ui.row().gap(7).children(|ui| {
+                                ui.row()
+                                    .w(2.5)
+                                    .h(12)
+                                    .rounded(2)
+                                    .bg(Color::hex(if loading {
+                                        pal.accent
+                                    } else {
+                                        pal.line_strong
+                                    }));
+                                ui.text(section_title)
+                                    .text_size(12.0)
+                                    .font_semibold()
+                                    .text_color(Color::hex(pal.muted));
+                            });
+                            if cached && !loading {
+                                ui.row()
+                                    .gap(4)
+                                    .px(8)
+                                    .py(2)
+                                    .rounded_full()
+                                    .bg(Color::hex(SUCCESS_SOFT))
+                                    .border(1, Color::hex(SUCCESS_LINE))
+                                    .children(|ui| {
+                                        ui.icon(IconName::Check)
+                                            .size(12)
+                                            .text_color(Color::hex(SUCCESS));
+                                        ui.text("本地缓存")
+                                            .text_size(11.5)
+                                            .font_semibold()
+                                            .text_color(Color::hex(SUCCESS));
+                                    });
                             }
-                        }
-                    });
+                            if !cached && !loading && !speed.is_empty() && !narrow {
+                                ui.row()
+                                    .px(8)
+                                    .py(2)
+                                    .rounded_full()
+                                    .bg(Color::hex(pal.source_bg))
+                                    .border(1, Color::hex(pal.line_soft))
+                                    .children(|ui| {
+                                        ui.text(&speed)
+                                            .text_size(11.5)
+                                            .font_medium()
+                                            .text_color(Color::hex(pal.muted));
+                                    });
+                            }
+                            if loading {
+                                ui.row()
+                                    .gap(6)
+                                    .px(9)
+                                    .py(2.5)
+                                    .rounded_full()
+                                    .bg(Color::hex(pal.accent_soft))
+                                    .border(1, Color::hex(pal.accent_line))
+                                    .children(|ui| {
+                                        live_dot(
+                                            ui,
+                                            pal.accent,
+                                            if waiting_first {
+                                                pulse_opacity(pulse_phase)
+                                            } else {
+                                                1.0
+                                            },
+                                        );
+                                        ui.text(status_text)
+                                            .text_size(12.0)
+                                            .font_semibold()
+                                            .text_color(Color::hex(pal.accent));
+                                    });
+                            }
+                            ui.spacer();
+                            if !result_empty {
+                                let copy_tip = tooltip_label("复制结果", Some("Y"));
+                                let copy_resp = elevated_white_pill(
+                                    ui,
+                                    pal,
+                                    if result_copied {
+                                        IconName::Check
+                                    } else {
+                                        IconName::Copy
+                                    },
+                                    if result_copied { "已复制" } else { "复制" },
+                                    result_copied,
+                                    None,
+                                    Some(&copy_tip),
+                                );
+                                self.record_rect("copy-result", copy_resp.rect());
+                                if copy_resp.clicked() {
+                                    do_copy = true;
+                                }
+                            }
+                        });
                 }
 
-                // Independent scrolling reading surface
+                // Independent scrolling pure white reading surface
                 let (scroll_resp, viewport_resp) =
                     ui.column().fill().children_with_response(|ui| {
                         ui.key(("result-scroll", i), |ui| {
@@ -2911,8 +2799,8 @@ impl PopTranslate {
                                 ui.column()
                                     .w_fill()
                                     .px(20)
-                                    .when(has_content, |s| s.pt(6).pb(20))
-                                    .when(!has_content, |s| s.py(16))
+                                    .when(has_content, |s| s.pt(6).pb(22))
+                                    .when(!has_content, |s| s.py(18))
                                     .gap(12)
                                     .children(|ui| {
                                         if !reasoning_empty {
@@ -2965,41 +2853,36 @@ impl PopTranslate {
                                         if !has_content {
                                             ui.column()
                                                 .w_fill()
-                                                .py(40)
+                                                .py(if compact { 18 } else { 44 })
                                                 .items_center()
                                                 .gap(12)
                                                 .children(|ui| {
-                                                    ui.row()
-                                                        .center()
-                                                        .size(48, 48)
-                                                        .rounded(13)
-                                                        .bg(Color::hex(pal.accent_soft))
-                                                        .border(1, Color::hex(pal.accent_line))
-                                                        .children(|ui| {
-                                                            ui.icon(tab_icon(self.tab))
-                                                                .size(22)
-                                                                .text_color(Color::hex(pal.accent));
-                                                        });
-                                                    ui.text(if i == 0 {
-                                                        "随时开始翻译"
-                                                    } else {
-                                                        "随时深度解读"
-                                                    })
-                                                    .text_size(18)
-                                                    .font_bold()
-                                                    .text_color(Color::hex(pal.ink));
-                                                    ui.text("划词即可触发，或点击下方输入一段文本")
-                                                        .text_size(14.5)
-                                                        .font_medium()
-                                                        .text_color(Color::hex(pal.muted));
-                                                    let btn = quiet_action_pill(
+                                                    empty_state_emblem(ui, pal, tab_icon(self.tab));
+                                                    ui.column().items_center().gap(4).children(
+                                                        |ui| {
+                                                            ui.text(if i == 0 {
+                                                                "随时开始翻译"
+                                                            } else {
+                                                                "随时深度解读"
+                                                            })
+                                                            .text_size(17.5)
+                                                            .font_semibold()
+                                                            .text_color(Color::hex(pal.ink));
+                                                            ui.text(
+                                                                "划词即可触发，或点击下方输入一段文本",
+                                                            )
+                                                            .text_size(13.5)
+                                                            .font_medium()
+                                                            .text_color(Color::hex(pal.muted));
+                                                        },
+                                                    );
+                                                    let btn = elevated_white_pill(
                                                         ui,
                                                         pal,
                                                         IconName::Edit,
-                                                        Some("输入原文"),
-                                                        true,
+                                                        "输入原文",
                                                         false,
-                                                        false,
+                                                        Some("E"),
                                                         None,
                                                     );
                                                     if btn.clicked() {
@@ -3014,7 +2897,7 @@ impl PopTranslate {
                                                 .items_start()
                                                 .p(12)
                                                 .gap(10)
-                                                .rounded(10)
+                                                .rounded(11)
                                                 .bg(Color::hex(DANGER_SOFT))
                                                 .border(1, Color::hex(DANGER_LINE))
                                                 .children(|ui| {
@@ -3026,14 +2909,13 @@ impl PopTranslate {
                                                         .line_height(20)
                                                         .text_color(Color::hex(DANGER))
                                                         .w_fill();
-                                                    let retry_resp = quiet_action_pill(
+                                                    let retry_resp = elevated_white_pill(
                                                         ui,
                                                         pal,
                                                         IconName::Refresh,
-                                                        Some("重试"),
+                                                        "重试",
                                                         false,
-                                                        false,
-                                                        false,
+                                                        None,
                                                         None,
                                                     );
                                                     if retry_resp.clicked() {
@@ -3093,7 +2975,8 @@ impl PopTranslate {
             reveal_motion(),
         );
         let (win_w, win_h) = ui.window_size();
-        let max_preview_h = ((win_h - 245.0) * 0.6).clamp(28.0, 220.0);
+        let compact = win_h < 380.0;
+        let max_preview_h = ((win_h - 260.0) * 0.55).clamp(24.0, 220.0);
 
         let mut toggle_preview = false;
         let mut do_capture = false;
@@ -3101,148 +2984,172 @@ impl PopTranslate {
 
         ui.column()
             .w_fill()
-            .px(16)
-            .py(9)
-            .gap(8)
-            .bg(Color::hex(pal.source_bg))
+            .px(if compact { 12 } else { 16 })
+            .pt(if compact { 4 } else { 10 })
+            .pb(if compact { 0 } else { 4 })
+            .bg(Color::hex(pal.surface))
             .children(|ui| {
-                ui.row().w_fill().gap(10).children(|ui| {
-                    if has_shot {
-                        let (_, thumb_resp) = ui
-                            .row()
-                            .center()
-                            .size(50, 36)
-                            .p(2)
-                            .rounded(8)
-                            .bg(Color::hex(pal.surface))
-                            .border(
-                                1,
-                                Color::hex(if self.preview {
-                                    pal.accent_line
-                                } else {
-                                    pal.line
-                                }),
-                            )
-                            .hover(|s| s.border(1, Color::hex(pal.accent_ring)))
-                            .children_with_response(|ui| {
-                                if let Some(bmp) = &bitmap {
-                                    let (w, h) = screenshot_preview::contain_size(bmp, 44.0, 30.0);
-                                    ui.image(bmp).size(w, h);
-                                } else {
-                                    ui.icon(IconName::Image)
-                                        .size(16)
-                                        .text_color(Color::hex(pal.accent));
+                ui.column()
+                    .w_fill()
+                    .px(if compact { 10 } else { 13 })
+                    .py(if compact { 5 } else { 10 })
+                    .gap(if compact { 5 } else { 8 })
+                    .rounded(12)
+                    .bg(Color::hex(pal.source_bg))
+                    .border(1, Color::hex(pal.line))
+                    .children(|ui| {
+                        ui.row().w_fill().gap(10).children(|ui| {
+                            if has_shot {
+                                let (_, thumb_resp) = ui
+                                    .row()
+                                    .center()
+                                    .size(52, 36)
+                                    .p(2)
+                                    .rounded(8)
+                                    .bg(Color::hex(pal.surface))
+                                    .border(
+                                        1,
+                                        Color::hex(if self.preview {
+                                            pal.accent_ring
+                                        } else {
+                                            pal.line
+                                        }),
+                                    )
+                                    .shadow(4, 1, Color::hex(pal.ink).alpha(0.06))
+                                    .hover(|s| s.border(1, Color::hex(pal.line_strong)))
+                                    .children_with_response(|ui| {
+                                        if let Some(bmp) = &bitmap {
+                                            let (w, h) =
+                                                screenshot_preview::contain_size(bmp, 46.0, 30.0);
+                                            ui.image(bmp).size(w, h);
+                                        } else {
+                                            ui.icon(IconName::Image)
+                                                .size(16)
+                                                .text_color(Color::hex(pal.ink_soft));
+                                        }
+                                    });
+                                if thumb_resp.hovered() {
+                                    ui.set_cursor(CursorIcon::Pointer);
                                 }
-                            });
-                        if thumb_resp.hovered() {
-                            ui.set_cursor(CursorIcon::Pointer);
-                        }
-                        ui.tooltip(
-                            &thumb_resp,
-                            if self.preview {
-                                "收起大图预览"
+                                ui.tooltip(
+                                    &thumb_resp,
+                                    if self.preview {
+                                        "收起大图预览"
+                                    } else {
+                                        "展开大图预览"
+                                    },
+                                );
+                                self.record_rect("attachment-preview", thumb_resp.rect());
+                                if thumb_resp.clicked() {
+                                    toggle_preview = true;
+                                }
                             } else {
-                                "展开大图预览"
-                            },
-                        );
-                        self.record_rect("attachment-preview", thumb_resp.rect());
-                        if thumb_resp.clicked() {
-                            toggle_preview = true;
-                        }
-                    } else {
-                        ui.row()
-                            .center()
-                            .size(32, 32)
-                            .rounded(8)
-                            .bg(Color::hex(pal.accent_soft))
-                            .border(1, Color::hex(pal.accent_line))
-                            .children(|ui| {
-                                ui.icon(IconName::Image)
-                                    .size(15)
-                                    .text_color(Color::hex(pal.accent));
-                            });
-                    }
-
-                    ui.column().w_fill().gap(1).children(|ui| {
-                        ui.text(if has_shot {
-                            "已附加截图"
-                        } else {
-                            "截取屏幕区域"
-                        })
-                        .text_size(14)
-                        .font_semibold()
-                        .text_color(Color::hex(pal.ink));
-                        ui.text(if has_shot {
-                            if self.preview {
-                                "点击缩略图收起预览"
-                            } else {
-                                "点击缩略图展开预览"
+                                ui.row()
+                                    .center()
+                                    .size(34, 34)
+                                    .rounded(9)
+                                    .bg(Color::hex(pal.surface))
+                                    .border(1, Color::hex(pal.line))
+                                    .shadow(4, 1, Color::hex(pal.ink).alpha(0.045))
+                                    .children(|ui| {
+                                        ui.icon(IconName::Image)
+                                            .size(15.5)
+                                            .text_color(Color::hex(pal.ink));
+                                    });
                             }
-                        } else {
-                            "识别文字、代码、报错或图表"
-                        })
-                        .text_size(12.5)
-                        .font_medium()
-                        .text_color(Color::hex(pal.muted));
-                    });
 
-                    let cap_resp = quiet_action_pill(
-                        ui,
-                        pal,
-                        IconName::Camera,
-                        Some(if self.capturing {
-                            "截图中…"
-                        } else if has_shot {
-                            "重截"
-                        } else {
-                            "截图分析"
-                        }),
-                        !has_shot,
-                        false,
-                        self.capturing,
-                        None,
-                    );
-                    if !self.capturing && cap_resp.clicked() {
-                        do_capture = true;
-                    }
+                            ui.column().w_fill().gap(1).children(|ui| {
+                                ui.text(if has_shot {
+                                    "已附加截图"
+                                } else {
+                                    "截取屏幕区域"
+                                })
+                                .text_size(13.5)
+                                .font_semibold()
+                                .text_color(Color::hex(pal.ink));
+                                ui.text(if has_shot {
+                                    if self.preview {
+                                        "点击缩略图收起预览"
+                                    } else {
+                                        "点击缩略图展开预览"
+                                    }
+                                } else {
+                                    "识别文字、代码、报错或图表"
+                                })
+                                .text_size(12.0)
+                                .font_medium()
+                                .text_color(Color::hex(pal.muted));
+                            });
 
-                    if has_shot {
-                        let rm_resp = quiet_action_pill(
-                            ui,
-                            pal,
-                            IconName::Close,
-                            None,
-                            false,
-                            false,
-                            false,
-                            Some("移除截图"),
-                        );
-                        if rm_resp.clicked() {
-                            do_remove = true;
-                        }
-                    }
-                });
+                            let cap_resp = if !has_shot && !self.capturing {
+                                elevated_white_pill(
+                                    ui,
+                                    pal,
+                                    IconName::Camera,
+                                    "截图分析",
+                                    false,
+                                    None,
+                                    None,
+                                )
+                            } else {
+                                quiet_action_pill(
+                                    ui,
+                                    pal,
+                                    IconName::Camera,
+                                    Some(if self.capturing {
+                                        "截图中…"
+                                    } else {
+                                        "重截"
+                                    }),
+                                    false,
+                                    false,
+                                    self.capturing,
+                                    None,
+                                )
+                            };
+                            if !self.capturing && cap_resp.clicked() {
+                                do_capture = true;
+                            }
 
-                if preview_prog > 0.01
-                    && let Some(bmp) = &bitmap
-                {
-                    let avail_w = (win_w - 44.0).max(80.0);
-                    let cur_max_h = (max_preview_h * preview_prog).max(1.0);
-                    let (img_w, img_h) = screenshot_preview::contain_size(bmp, avail_w, cur_max_h);
-                    ui.row()
-                        .w_fill()
-                        .center()
-                        .p(4)
-                        .rounded(10)
-                        .bg(Color::hex(pal.surface))
-                        .border(1, Color::hex(pal.line))
-                        .opacity(preview_prog)
-                        .children(|ui| {
-                            ui.image(bmp).size(img_w, img_h);
+                            if has_shot {
+                                let rm_resp = quiet_action_pill(
+                                    ui,
+                                    pal,
+                                    IconName::Close,
+                                    None,
+                                    false,
+                                    false,
+                                    false,
+                                    Some("移除截图"),
+                                );
+                                if rm_resp.clicked() {
+                                    do_remove = true;
+                                }
+                            }
                         });
-                }
+
+                        if preview_prog > 0.01
+                            && let Some(bmp) = &bitmap
+                        {
+                            let avail_w = (win_w - 64.0).max(80.0);
+                            let cur_max_h = (max_preview_h * preview_prog).max(1.0);
+                            let (img_w, img_h) =
+                                screenshot_preview::contain_size(bmp, avail_w, cur_max_h);
+                            ui.row()
+                                .w_fill()
+                                .center()
+                                .p(6)
+                                .rounded(10)
+                                .bg(Color::hex(pal.surface))
+                                .border(1, Color::hex(pal.line))
+                                .shadow(6, 2, Color::hex(pal.ink).alpha(0.05))
+                                .opacity(preview_prog)
+                                .children(|ui| {
+                                    ui.image(bmp).size(img_w, img_h);
+                                });
+                        }
+                    });
             });
-        ui.row().w_fill().h(1).bg(Color::hex(pal.line));
 
         if toggle_preview {
             self.preview = !self.preview;
@@ -3303,41 +3210,33 @@ impl PopTranslate {
                             if entry_count == 0 {
                                 ui.column()
                                     .w_fill()
-                                    .py(36)
+                                    .py(40)
                                     .items_center()
-                                    .gap(10)
+                                    .gap(12)
                                     .children(|ui| {
-                                        ui.row()
-                                            .center()
-                                            .size(48, 48)
-                                            .rounded(13)
-                                            .bg(Color::hex(pal.accent_soft))
-                                            .border(1, Color::hex(pal.accent_line))
-                                            .children(|ui| {
-                                                ui.icon(tab_icon(self.tab))
-                                                    .size(22)
-                                                    .text_color(Color::hex(pal.accent));
-                                            });
-                                        ui.text(if i == 3 {
-                                            "视觉分析与追问"
-                                        } else {
-                                            "开始一段对话"
-                                        })
-                                        .text_size(18)
-                                        .font_bold()
-                                        .text_color(Color::hex(pal.ink));
-                                        ui.text(if i == 3 {
-                                            "截图发给视觉模型，分析文字、报错、代码或图表"
-                                        } else {
-                                            "围绕选中的内容继续追问，或自由探讨任何问题"
-                                        })
-                                        .text_size(14.5)
-                                        .font_medium()
-                                        .text_color(Color::hex(pal.muted));
+                                        empty_state_emblem(ui, pal, tab_icon(self.tab));
+                                        ui.column().items_center().gap(4).children(|ui| {
+                                            ui.text(if i == 3 {
+                                                "视觉分析与追问"
+                                            } else {
+                                                "开始一段对话"
+                                            })
+                                            .text_size(17.5)
+                                            .font_semibold()
+                                            .text_color(Color::hex(pal.ink));
+                                            ui.text(if i == 3 {
+                                                "截图发给视觉模型，分析文字、报错、代码或图表"
+                                            } else {
+                                                "围绕选中的内容继续追问，或自由探讨任何问题"
+                                            })
+                                            .text_size(13.5)
+                                            .font_medium()
+                                            .text_color(Color::hex(pal.muted));
+                                        });
                                         if has_source_ctx {
                                             ui.row()
-                                                .mt(4)
-                                                .px(12)
+                                                .mt(2)
+                                                .px(11)
                                                 .py(5)
                                                 .gap(6)
                                                 .rounded_full()
@@ -3345,10 +3244,10 @@ impl PopTranslate {
                                                 .border(1, Color::hex(pal.accent_line))
                                                 .children(|ui| {
                                                     ui.icon(IconName::Link)
-                                                        .size(14)
+                                                        .size(13.5)
                                                         .text_color(Color::hex(pal.accent));
                                                     ui.text("已自动关联当前原文上下文")
-                                                        .text_size(13)
+                                                        .text_size(12.5)
                                                         .font_semibold()
                                                         .text_color(Color::hex(pal.accent));
                                                 });
@@ -3379,22 +3278,25 @@ impl PopTranslate {
                                         .when(user && !editing, |c| c.items_end())
                                         .children_with_response(|ui| {
                                             if !user {
-                                                ui.row().gap(6).children(|ui| {
+                                                ui.row().gap(7).children(|ui| {
                                                     ui.row()
                                                         .center()
                                                         .size(22, 22)
-                                                        .rounded(6)
-                                                        .bg(Color::hex(pal.accent_soft))
-                                                        .border(1, Color::hex(pal.accent_line))
+                                                        .rounded(7)
+                                                        .bg_gradient(Gradient::linear(
+                                                            180.0,
+                                                            Color::hex(pal.primary_top),
+                                                            Color::hex(pal.primary),
+                                                        ))
                                                         .children(|ui| {
                                                             ui.icon(IconName::Sparkle)
-                                                                .size(13)
-                                                                .text_color(Color::hex(pal.accent));
+                                                                .size(12)
+                                                                .text_color(Color::hex(0xffffff));
                                                         });
                                                     ui.text("Pop Translate")
-                                                        .text_size(13.5)
+                                                        .text_size(12.5)
                                                         .font_semibold()
-                                                        .text_color(Color::hex(pal.muted));
+                                                        .text_color(Color::hex(pal.ink_soft));
                                                     if is_streaming_here {
                                                         live_dot(
                                                             ui,
@@ -3412,16 +3314,19 @@ impl PopTranslate {
                                             if editing {
                                                 ui.column()
                                                     .w_fill()
-                                                    .p(10)
+                                                    .p(11)
                                                     .gap(8)
-                                                    .rounded(12)
+                                                    .rounded(13)
                                                     .bg(Color::hex(pal.surface))
-                                                    .border(1, Color::hex(pal.accent_line))
-                                                    .shadow(
-                                                        6,
-                                                        2,
-                                                        Color::hex(pal.accent).alpha(0.10),
+                                                    .border(
+                                                        1,
+                                                        Color::hex(pal.accent_ring).alpha(0.65),
                                                     )
+                                                    .ring(
+                                                        3,
+                                                        Color::hex(pal.accent_ring).alpha(0.14),
+                                                    )
+                                                    .shadow(10, 3, Color::hex(pal.ink).alpha(0.06))
                                                     .children(|ui| {
                                                         let edit_resp = ui
                                                             .textarea(&mut self.message_draft)
@@ -3502,19 +3407,19 @@ impl PopTranslate {
                                                             (ui.window_size().0 * 0.80).max(200.0);
                                                         ui.column()
                                                             .max_w(bubble_max_w)
-                                                            .px(14)
+                                                            .px(15)
                                                             .py(10)
-                                                            .rounded(14)
-                                                            .rounded_tr(4)
-                                                            .bg(Color::hex(pal.accent_soft))
-                                                            .border(1, Color::hex(pal.accent_line))
+                                                            .rounded(16)
+                                                            .rounded_tr(5)
+                                                            .bg(Color::hex(pal.canvas))
+                                                            .border(1, Color::hex(pal.line))
                                                             .children(|ui| {
                                                                 ui.text(
                                                                     &self.pages[i].state.entries[n]
                                                                         .content,
                                                                 )
                                                                 .text_size(14)
-                                                                .line_height(26)
+                                                                .line_height(25)
                                                                 .text_color(Color::hex(pal.ink))
                                                                 .selectable();
                                                             });
@@ -3729,21 +3634,32 @@ impl PopTranslate {
         let mut toggle_preset = false;
 
         ui.row()
-            .gap(5)
-            .h(30)
-            .pl(8)
+            .gap(6)
+            .h(32)
+            .pl(9)
             .pr(4)
-            .rounded(8)
-            .bg(Color::hex(p.surface))
-            .border(1, Color::hex(if focused { p.accent_ring } else { p.line }))
+            .rounded(9)
+            .bg(Color::hex(if focused { p.surface } else { p.source_bg }))
+            .border(
+                1,
+                if focused {
+                    Color::hex(p.accent_ring).alpha(0.70)
+                } else {
+                    Color::hex(p.line)
+                },
+            )
             .when(focused, |r| {
-                r.shadow(5, 2, Color::hex(p.accent).alpha(0.10))
+                r.ring(2.5, Color::hex(p.accent_ring).alpha(0.14)).shadow(
+                    6,
+                    2,
+                    Color::hex(p.ink).alpha(0.05),
+                )
             })
             .children(|ui| {
                 ui.icon(IconName::Cpu)
-                    .size(14.5)
-                    .text_color(Color::hex(p.accent));
-                let compact_theme = ui.theme().with_font_size(13.0);
+                    .size(14)
+                    .text_color(Color::hex(if focused { p.ink } else { p.muted }));
+                let compact_theme = ui.theme().with_font_size(12.5);
                 let resp = ui.with_theme(compact_theme, |ui| {
                     ui.text_input(&mut self.model_draft)
                         .placeholder("模型名称")
@@ -3764,11 +3680,11 @@ impl PopTranslate {
                     .center()
                     .size(22, 22)
                     .rounded(6)
-                    .hover(|s| s.bg(Color::hex(p.canvas)))
+                    .hover(|s| s.bg(Color::hex(p.canvas_hover)))
                     .children_with_response(|ui| {
                         ui.icon(IconName::ArrowLeftRight)
-                            .size(13)
-                            .text_color(Color::hex(p.ink_soft));
+                            .size(12.5)
+                            .text_color(Color::hex(p.muted));
                     });
                 if preset_resp.hovered() {
                     ui.set_cursor(CursorIcon::Pointer);
@@ -3840,10 +3756,9 @@ impl PopTranslate {
         let mut measured = [Rect::new(0.0, 0.0, 0.0, 0.0); 2];
 
         ui.row()
-            .p(2)
-            .rounded(8)
+            .p(2.5)
+            .rounded(9)
             .bg(Color::hex(p.canvas))
-            .border(1, Color::hex(p.line))
             .children(|ui| {
                 ui.row().gap(1).children(|ui| {
                     ui.key(("mode-pill", slot), |ui| {
@@ -3854,9 +3769,10 @@ impl PopTranslate {
                                 .bottom(0)
                                 .left(pill_left)
                                 .w(pill_w)
-                                .rounded(6)
+                                .rounded(6.5)
                                 .bg(Color::hex(p.surface))
-                                .border(1, Color::hex(p.accent_line));
+                                .border(1, Color::hex(p.ink).alpha(0.06))
+                                .shadow(4, 1, Color::hex(p.ink).alpha(0.08));
                         }
                     });
                     for idx in [0usize, 1usize] {
@@ -3867,19 +3783,24 @@ impl PopTranslate {
                                 .center()
                                 .h(26)
                                 .px(10)
-                                .rounded(6)
+                                .rounded(6.5)
                                 .when(selected && !has_rects, |r| {
                                     r.bg(Color::hex(p.surface))
-                                        .border(1, Color::hex(p.accent_line))
+                                        .border(1, Color::hex(p.ink).alpha(0.06))
+                                        .shadow(4, 1, Color::hex(p.ink).alpha(0.08))
                                 })
                                 .children_with_response(|ui| {
                                     ui.text(labels[idx])
-                                        .text_size(13)
-                                        .font_semibold()
-                                        .text_color(Color::hex(if selected {
-                                            p.accent
+                                        .text_size(12.5)
+                                        .font_weight(if selected {
+                                            FontWeight::SEMIBOLD
                                         } else {
-                                            p.ink_soft
+                                            FontWeight::MEDIUM
+                                        })
+                                        .text_color(Color::hex(if selected {
+                                            p.ink
+                                        } else {
+                                            p.muted
                                         }));
                                 });
                             if resp.hovered() {
@@ -3938,7 +3859,7 @@ impl PopTranslate {
         let composer_max_rows = if win_h < 360.0 { 2 } else { 4 };
         let mut handled_enter = false;
 
-        ui.row().w_fill().h(1).bg(Color::hex(p.line));
+        ui.row().w_fill().h(1).bg(Color::hex(p.line_soft));
 
         if i < 2 {
             let mut do_thinking = false;
@@ -4024,134 +3945,152 @@ impl PopTranslate {
                 handled_enter = true;
             }
 
+            let compact_footer = win_h < 360.0;
             let (_, footer_resp) = ui
                 .column()
                 .w_fill()
-                .gap(7)
-                .px(12)
-                .py(8)
-                .bg(Color::hex(p.chrome))
+                .gap(if compact_footer { 5 } else { 8 })
+                .px(if compact_footer { 10 } else { 14 })
+                .pt(if compact_footer { 6 } else { 10 })
+                .pb(if compact_footer { 6 } else { 9 })
+                .bg(Color::hex(p.source_bg))
                 .children_with_response(|ui| {
-                    // Integrated composer card
+                    // Elevated pure white composer card
                     ui.column()
                         .w_fill()
-                        .rounded(12)
+                        .rounded(14)
                         .bg(Color::hex(p.surface))
                         .border(
                             1,
-                            Color::hex(if composer_focused {
-                                p.accent_ring
+                            if composer_focused {
+                                Color::hex(p.accent_ring).alpha(0.60)
                             } else {
-                                p.line
-                            }),
+                                Color::hex(p.line)
+                            },
                         )
                         .when(composer_focused, |c| {
-                            c.shadow(5, 2, Color::hex(p.accent).alpha(0.10))
+                            c.ring(3, Color::hex(p.accent_ring).alpha(0.12))
                         })
+                        .shadow(
+                            if composer_focused { 12 } else { 6 },
+                            if composer_focused { 3 } else { 2 },
+                            Color::hex(p.ink).alpha(if composer_focused { 0.06 } else { 0.035 }),
+                        )
                         .children(|ui| {
-                            ui.column().w_fill().px(10).pt(7).pb(3).children(|ui| {
-                                let resp = ui
-                                    .textarea(&mut self.composer_text)
-                                    .multiline(1)
-                                    .max_rows(composer_max_rows)
-                                    .placeholder("输入问题… Enter 发送，Shift+Enter 换行")
-                                    .unframed()
-                                    .w_fill()
-                                    .response();
-                                self.sync_focus(ui, InputKind::Composer, &resp);
-                                self.record_rect("composer", resp.rect());
-                            });
+                            ui.column()
+                                .w_fill()
+                                .px(12)
+                                .pt(if compact_footer { 5 } else { 8 })
+                                .pb(2)
+                                .children(|ui| {
+                                    let resp = ui
+                                        .textarea(&mut self.composer_text)
+                                        .multiline(1)
+                                        .max_rows(composer_max_rows)
+                                        .placeholder("输入问题… Enter 发送，Shift+Enter 换行")
+                                        .unframed()
+                                        .w_fill()
+                                        .response();
+                                    self.sync_focus(ui, InputKind::Composer, &resp);
+                                    self.record_rect("composer", resp.rect());
+                                });
 
-                            ui.row().w_fill().gap(4).px(7).pb(6).pt(2).children(|ui| {
-                                let ctx_tip = tooltip_label(
-                                    if include_ctx {
-                                        "上下文：开（点击关闭）"
+                            ui.row()
+                                .w_fill()
+                                .gap(4)
+                                .px(8)
+                                .pb(if compact_footer { 5 } else { 7 })
+                                .pt(2)
+                                .children(|ui| {
+                                    let ctx_tip = tooltip_label(
+                                        if include_ctx {
+                                            "上下文：开（点击关闭）"
+                                        } else {
+                                            "上下文：关（点击开启）"
+                                        },
+                                        Some("X"),
+                                    );
+                                    let ctx_resp = quiet_action_pill(
+                                        ui,
+                                        p,
+                                        IconName::Link,
+                                        if narrow { None } else { Some("上下文") },
+                                        include_ctx,
+                                        false,
+                                        false,
+                                        Some(&ctx_tip),
+                                    );
+                                    if ctx_resp.clicked() {
+                                        do_toggle_ctx = true;
+                                    }
+
+                                    if i == 2 {
+                                        let think_tip = tooltip_label("深度思考", Some("T"));
+                                        let think_resp = quiet_action_pill(
+                                            ui,
+                                            p,
+                                            IconName::Lightbulb,
+                                            if narrow { None } else { Some("思考") },
+                                            self.thinking,
+                                            false,
+                                            false,
+                                            Some(&think_tip),
+                                        );
+                                        if think_resp.clicked() {
+                                            do_thinking = true;
+                                        }
+                                    }
+                                    if i == 3 {
+                                        self.render_mode_segmented(ui, true);
+                                    }
+
+                                    let clear_resp = quiet_action_pill(
+                                        ui,
+                                        p,
+                                        IconName::Eraser,
+                                        None,
+                                        false,
+                                        false,
+                                        false,
+                                        Some("清空全部对话与上下文"),
+                                    );
+                                    self.record_rect("clear-chat", clear_resp.rect());
+                                    if clear_resp.clicked() {
+                                        do_clear = true;
+                                    }
+
+                                    ui.spacer();
+
+                                    if loading {
+                                        let stop_tip = tooltip_label("停止生成", Some("Esc"));
+                                        let stop_resp = primary_pill_btn(
+                                            ui,
+                                            p,
+                                            IconName::Stop,
+                                            "停止",
+                                            true,
+                                            Some(&stop_tip),
+                                        );
+                                        self.record_rect("stop", stop_resp.rect());
+                                        if stop_resp.clicked() {
+                                            do_stop = true;
+                                        }
                                     } else {
-                                        "上下文：关（点击开启）"
-                                    },
-                                    Some("X"),
-                                );
-                                let ctx_resp = quiet_action_pill(
-                                    ui,
-                                    p,
-                                    IconName::Link,
-                                    if narrow { None } else { Some("上下文") },
-                                    include_ctx,
-                                    false,
-                                    false,
-                                    Some(&ctx_tip),
-                                );
-                                if ctx_resp.clicked() {
-                                    do_toggle_ctx = true;
-                                }
-
-                                if i == 2 {
-                                    let think_tip = tooltip_label("深度思考", Some("T"));
-                                    let think_resp = quiet_action_pill(
-                                        ui,
-                                        p,
-                                        IconName::Lightbulb,
-                                        if narrow { None } else { Some("思考") },
-                                        self.thinking,
-                                        false,
-                                        false,
-                                        Some(&think_tip),
-                                    );
-                                    if think_resp.clicked() {
-                                        do_thinking = true;
+                                        let send_tip = tooltip_label("发送消息", Some("Enter"));
+                                        let send_resp = primary_pill_btn(
+                                            ui,
+                                            p,
+                                            IconName::Send,
+                                            "发送",
+                                            false,
+                                            Some(&send_tip),
+                                        );
+                                        self.record_rect("primary-action", send_resp.rect());
+                                        if send_resp.clicked() {
+                                            do_send = true;
+                                        }
                                     }
-                                }
-                                if i == 3 {
-                                    self.render_mode_segmented(ui, true);
-                                }
-
-                                let clear_resp = quiet_action_pill(
-                                    ui,
-                                    p,
-                                    IconName::Eraser,
-                                    None,
-                                    false,
-                                    false,
-                                    false,
-                                    Some("清空全部对话与上下文"),
-                                );
-                                self.record_rect("clear-chat", clear_resp.rect());
-                                if clear_resp.clicked() {
-                                    do_clear = true;
-                                }
-
-                                ui.spacer();
-
-                                if loading {
-                                    let stop_tip = tooltip_label("停止生成", Some("Esc"));
-                                    let stop_resp = primary_pill_btn(
-                                        ui,
-                                        p,
-                                        IconName::Stop,
-                                        "停止",
-                                        true,
-                                        Some(&stop_tip),
-                                    );
-                                    self.record_rect("stop", stop_resp.rect());
-                                    if stop_resp.clicked() {
-                                        do_stop = true;
-                                    }
-                                } else {
-                                    let send_tip = tooltip_label("发送消息", Some("Enter"));
-                                    let send_resp = primary_pill_btn(
-                                        ui,
-                                        p,
-                                        IconName::Send,
-                                        "发送",
-                                        false,
-                                        Some(&send_tip),
-                                    );
-                                    self.record_rect("primary-action", send_resp.rect());
-                                    if send_resp.clicked() {
-                                        do_send = true;
-                                    }
-                                }
-                            });
+                                });
                         });
 
                     // Slim meta row: inline model pill + telemetry
@@ -4249,19 +4188,45 @@ impl PopTranslate {
                 .text_size(15)
                 .font_semibold()
                 .text_color(Color::hex(p.ink));
+                if selected_meta.is_none() && row_count > 0 {
+                    ui.row()
+                        .px(7)
+                        .py(1.5)
+                        .rounded_full()
+                        .bg(Color::hex(p.canvas))
+                        .children(|ui| {
+                            ui.text(format_args!("{row_count} 条"))
+                                .text_size(11.5)
+                                .font_medium()
+                                .text_color(Color::hex(p.muted));
+                        });
+                }
                 ui.spacer();
                 if let Some(meta) = &selected_meta {
-                    ui.text(meta)
-                        .text_size(12)
-                        .text_color(Color::hex(p.muted))
-                        .truncate();
+                    ui.row()
+                        .px(8)
+                        .py(2)
+                        .rounded_full()
+                        .bg(Color::hex(p.source_bg))
+                        .border(1, Color::hex(p.line_soft))
+                        .children(|ui| {
+                            ui.text(meta)
+                                .text_size(11.5)
+                                .font_medium()
+                                .text_color(Color::hex(p.muted))
+                                .truncate();
+                        });
                 }
             });
-            ui.row().w_fill().h(1).bg(Color::hex(p.line));
+            ui.row().w_fill().h(1).bg(Color::hex(p.line_soft));
 
             if let Some(message) = status {
-                ui.column().fill().center().children(|ui| {
-                    ui.text(message).text_color(Color::hex(p.muted));
+                ui.column().fill().center().gap(10).children(|ui| {
+                    empty_state_emblem(ui, p, IconName::History);
+                    ui.text(message)
+                        .text_size(14)
+                        .font_medium()
+                        .text_color(Color::hex(p.muted));
                 });
             } else if let Some(idx) = selected_idx {
                 let detail = self
@@ -4275,50 +4240,56 @@ impl PopTranslate {
                     let (detail_resp, detail_box) =
                         ui.column().fill().children_with_response(|ui| {
                             let (_, resp) = ui.scroll().fill().children_with_response(|ui| {
-                                ui.column().w_fill().p(16).gap(16).children(|ui| {
+                                ui.column().w_fill().p(18).gap(16).children(|ui| {
                                     for (label, tag, tip, content) in [
                                         ("原文", "history-source", "复制原文", &src),
                                         ("结果", "history-result", "复制结果", &res),
                                     ] {
                                         let copied = self.is_copied(tag);
-                                        ui.column().w_fill().gap(6).children(|ui| {
-                                            ui.row().w_fill().children(|ui| {
-                                                ui.text(label)
-                                                    .font_semibold()
-                                                    .text_color(Color::hex(p.ink));
-                                                ui.spacer();
-                                                let cp = quiet_action_pill(
-                                                    ui,
-                                                    p,
-                                                    if copied {
-                                                        IconName::Check
-                                                    } else {
-                                                        IconName::Copy
-                                                    },
-                                                    None,
-                                                    false,
-                                                    copied,
-                                                    false,
-                                                    Some(tip),
-                                                );
-                                                if cp.clicked() {
-                                                    copy_req = Some((content.clone(), tag));
-                                                }
-                                            });
-                                            ui.column()
-                                                .w_fill()
-                                                .rounded(8)
-                                                .bg(Color::hex(p.source_bg))
-                                                .px(12)
-                                                .py(8)
-                                                .children(|ui| {
-                                                    ui.text(content)
-                                                        .line_height(22)
-                                                        .text_color(Color::hex(p.ink))
-                                                        .selectable()
-                                                        .w_fill();
+                                        ui.column()
+                                            .w_fill()
+                                            .rounded(12)
+                                            .bg(Color::hex(p.source_bg))
+                                            .border(1, Color::hex(p.line))
+                                            .px(14)
+                                            .py(11)
+                                            .gap(8)
+                                            .children(|ui| {
+                                                ui.row().w_fill().children(|ui| {
+                                                    ui.text(label)
+                                                        .text_size(12)
+                                                        .font_semibold()
+                                                        .text_color(Color::hex(p.muted));
+                                                    ui.spacer();
+                                                    let cp = quiet_action_pill(
+                                                        ui,
+                                                        p,
+                                                        if copied {
+                                                            IconName::Check
+                                                        } else {
+                                                            IconName::Copy
+                                                        },
+                                                        if copied {
+                                                            Some("已复制")
+                                                        } else {
+                                                            None
+                                                        },
+                                                        false,
+                                                        copied,
+                                                        false,
+                                                        Some(tip),
+                                                    );
+                                                    if cp.clicked() {
+                                                        copy_req = Some((content.clone(), tag));
+                                                    }
                                                 });
-                                        });
+                                                ui.text(content)
+                                                    .text_size(14)
+                                                    .line_height(24)
+                                                    .text_color(Color::hex(p.ink))
+                                                    .selectable()
+                                                    .w_fill();
+                                            });
                                     }
                                 });
                             });
@@ -4358,28 +4329,33 @@ impl PopTranslate {
                         .column()
                         .w_fill()
                         .h(68)
-                        .hover(|s| s.bg(Color::hex(p.canvas)))
+                        .hover(|s| s.bg(Color::hex(p.source_bg)))
                         .children_with_response(|ui| {
-                            ui.row().w_fill().h(67).px(16).gap(12).children(|ui| {
+                            ui.row().w_fill().h(67).px(18).gap(12).children(|ui| {
                                 ui.column().w_fill().gap(4).children(|ui| {
                                     ui.text(&src_preview)
+                                        .text_size(13.5)
                                         .font_semibold()
                                         .text_color(Color::hex(p.ink))
                                         .truncate()
                                         .w_fill();
                                     ui.text(&res_preview)
-                                        .text_color(Color::hex(p.ink_soft))
+                                        .text_size(13.0)
+                                        .text_color(Color::hex(p.muted))
                                         .truncate()
                                         .w_fill();
                                 });
                                 ui.text(&last_used)
                                     .text_size(11.5)
-                                    .text_color(Color::hex(p.muted));
+                                    .font_medium()
+                                    .text_color(Color::hex(p.faint));
                                 ui.icon(IconName::ChevronRight)
                                     .size(14)
-                                    .text_color(Color::hex(p.muted));
+                                    .text_color(Color::hex(p.faint));
                             });
-                            ui.row().w_fill().h(1).bg(Color::hex(p.line_soft));
+                            ui.row().w_fill().px(18).children(|ui| {
+                                ui.row().w_fill().h(1).bg(Color::hex(p.line_soft));
+                            });
                         });
                     if row_resp.hovered() {
                         ui.set_cursor(CursorIcon::Pointer);
@@ -4420,14 +4396,26 @@ impl PopTranslate {
         let (_, _) = ui
             .row()
             .w_fill()
-            .h(38)
-            .px(11)
-            .rounded(8)
+            .h(40)
+            .px(12)
+            .rounded(9)
             .bg(Color::hex(p.surface))
-            .border(1, Color::hex(if focused { p.accent_ring } else { p.line }))
+            .border(
+                1,
+                if focused {
+                    Color::hex(p.accent_ring).alpha(0.68)
+                } else {
+                    Color::hex(p.line)
+                },
+            )
             .when(focused, |r| {
-                r.shadow(5, 2, Color::hex(p.accent).alpha(0.10))
+                r.ring(3, Color::hex(p.accent_ring).alpha(0.13))
             })
+            .shadow(
+                if focused { 8 } else { 3 },
+                if focused { 2 } else { 1 },
+                Color::hex(p.ink).alpha(if focused { 0.055 } else { 0.025 }),
+            )
             .children_with_response(|ui| {
                 let value = match kind {
                     InputKind::KeyInput => &mut self.key_draft,
@@ -4460,46 +4448,46 @@ impl PopTranslate {
         let mut do_save = false;
         let mut do_cancel = false;
         let mut toggle_key = false;
-        let mut chosen_theme = None;
 
         ui.column().fill().bg(Color::hex(p.surface)).children(|ui| {
             ui.scroll().fill().children(|ui| {
                 ui.column()
                     .w_fill()
                     .px(20)
-                    .py(16)
+                    .py(20)
                     .items_center()
                     .children(|ui| {
                         ui.column()
                             .w_fill()
                             .max_w(540)
-                            .gap(12)
+                            .gap(14)
                             .pb(8)
                             .children(|ui| {
-                                // Settings header
+                                // Clean editorial settings header
                                 ui.row().w_fill().gap(12).children(|ui| {
                                     ui.row()
                                         .center()
-                                        .size(38, 38)
-                                        .rounded(10)
-                                        .bg(Color::hex(p.accent_soft))
-                                        .border(1, Color::hex(p.accent_line))
+                                        .size(40, 40)
+                                        .rounded(12)
+                                        .bg(Color::hex(p.surface))
+                                        .border(1, Color::hex(p.line))
+                                        .shadow(10, 3, Color::hex(p.ink).alpha(0.06))
                                         .children(|ui| {
                                             ui.icon(IconName::Settings)
                                                 .size(18)
-                                                .text_color(Color::hex(p.accent));
+                                                .text_color(Color::hex(p.ink));
                                         });
                                     ui.column().w_fill().gap(2).children(|ui| {
                                         ui.text("连接你的 AI 模型")
-                                            .text_size(20)
-                                            .line_height(26)
+                                            .text_size(19)
+                                            .line_height(25)
                                             .font_bold()
                                             .text_color(Color::hex(p.ink));
                                         ui.text(
                                             "支持 OpenAI 兼容接口 · 配置存于本机 · 环境变量优先",
                                         )
-                                        .text_size(13)
-                                        .line_height(20)
+                                        .text_size(12.5)
+                                        .line_height(19)
                                         .font_medium()
                                         .text_color(Color::hex(p.muted));
                                     });
@@ -4508,19 +4496,19 @@ impl PopTranslate {
                                 // Card 1: API connection
                                 ui.column()
                                     .w_fill()
-                                    .p(14)
-                                    .gap(10)
-                                    .rounded(12)
-                                    .bg(Color::hex(p.chrome))
+                                    .p(16)
+                                    .gap(13)
+                                    .rounded(14)
+                                    .bg(Color::hex(p.source_bg))
                                     .border(1, Color::hex(p.line))
                                     .children(|ui| {
                                         ui.column().w_fill().gap(6).children(|ui| {
                                             ui.row().gap(6).children(|ui| {
                                                 ui.icon(IconName::Key)
-                                                    .size(15)
-                                                    .text_color(Color::hex(p.accent));
+                                                    .size(14.5)
+                                                    .text_color(Color::hex(p.muted));
                                                 ui.text("API Key")
-                                                    .text_size(14)
+                                                    .text_size(13)
                                                     .font_semibold()
                                                     .text_color(Color::hex(p.ink_soft));
                                             });
@@ -4539,19 +4527,23 @@ impl PopTranslate {
                                                     .row()
                                                     .center()
                                                     .gap(5)
-                                                    .h(38)
-                                                    .px(10)
-                                                    .rounded(8)
+                                                    .h(40)
+                                                    .px(11)
+                                                    .rounded(9)
                                                     .bg(Color::hex(p.surface))
                                                     .border(1, Color::hex(p.line))
-                                                    .hover(|s| s.bg(Color::hex(p.canvas)))
+                                                    .shadow(3, 1, Color::hex(p.ink).alpha(0.03))
+                                                    .hover(|s| {
+                                                        s.bg(Color::hex(p.canvas))
+                                                            .border(1, Color::hex(p.line_strong))
+                                                    })
                                                     .children_with_response(|ui| {
                                                         ui.icon(if self.show_key {
                                                             IconName::EyeOff
                                                         } else {
                                                             IconName::Eye
                                                         })
-                                                        .size(15)
+                                                        .size(14.5)
                                                         .text_color(Color::hex(p.ink_soft));
                                                         ui.text(if self.show_key {
                                                             "隐藏"
@@ -4575,10 +4567,10 @@ impl PopTranslate {
                                         ui.column().w_fill().gap(6).children(|ui| {
                                             ui.row().gap(6).children(|ui| {
                                                 ui.icon(IconName::Globe)
-                                                    .size(15)
-                                                    .text_color(Color::hex(p.accent));
+                                                    .size(14.5)
+                                                    .text_color(Color::hex(p.muted));
                                                 ui.text("API 地址")
-                                                    .text_size(14)
+                                                    .text_size(13)
                                                     .font_semibold()
                                                     .text_color(Color::hex(p.ink_soft));
                                             });
@@ -4591,9 +4583,9 @@ impl PopTranslate {
                                                 do_save = true;
                                             }
                                             ui.text("填写完整的 chat/completions 接口地址")
-                                                .text_size(12.5)
+                                                .text_size(12.0)
                                                 .font_medium()
-                                                .text_color(Color::hex(p.muted));
+                                                .text_color(Color::hex(p.faint));
                                         });
                                     });
 
@@ -4605,19 +4597,19 @@ impl PopTranslate {
                                         cpui::Style::row()
                                     })
                                     .w_fill()
-                                    .p(14)
+                                    .p(16)
                                     .gap(12)
-                                    .rounded(12)
-                                    .bg(Color::hex(p.chrome))
+                                    .rounded(14)
+                                    .bg(Color::hex(p.source_bg))
                                     .border(1, Color::hex(p.line));
                                 models_box.children(|ui| {
                                     ui.column().w_fill().gap(6).children(|ui| {
                                         ui.row().gap(6).children(|ui| {
                                             ui.icon(IconName::Type)
-                                                .size(15)
-                                                .text_color(Color::hex(p.accent));
+                                                .size(14.5)
+                                                .text_color(Color::hex(p.muted));
                                             ui.text("文本模型")
-                                                .text_size(14)
+                                                .text_size(13)
                                                 .font_semibold()
                                                 .text_color(Color::hex(p.ink_soft));
                                         });
@@ -4633,10 +4625,10 @@ impl PopTranslate {
                                     ui.column().w_fill().gap(6).children(|ui| {
                                         ui.row().gap(6).children(|ui| {
                                             ui.icon(IconName::Image)
-                                                .size(15)
-                                                .text_color(Color::hex(p.accent));
+                                                .size(14.5)
+                                                .text_color(Color::hex(p.muted));
                                             ui.text("视觉模型")
-                                                .text_size(14)
+                                                .text_size(13)
                                                 .font_semibold()
                                                 .text_color(Color::hex(p.ink_soft));
                                         });
@@ -4650,59 +4642,26 @@ impl PopTranslate {
                                         }
                                     });
                                 });
-
-                                // Card 3: Theme Palette
-                                ui.column()
-                                    .w_fill()
-                                    .p(14)
-                                    .gap(10)
-                                    .rounded(12)
-                                    .bg(Color::hex(p.chrome))
-                                    .border(1, Color::hex(p.line))
-                                    .children(|ui| {
-                                        ui.row().gap(6).children(|ui| {
-                                            ui.icon(IconName::Palette)
-                                                .size(15)
-                                                .text_color(Color::hex(p.accent));
-                                            ui.text("外观主题")
-                                                .text_size(14)
-                                                .font_semibold()
-                                                .text_color(Color::hex(p.ink_soft));
-                                        });
-                                        ui.flow().w_fill().gap(8).children(|ui| {
-                                            for (idx, preset) in
-                                                THEME_PRESETS.into_iter().enumerate()
-                                            {
-                                                let resp =
-                                                    theme_chip(ui, preset, self.theme == preset, p);
-                                                #[cfg(all(test, feature = "ui-tests"))]
-                                                self.record_rect(
-                                                    format!("settings-theme-{idx}"),
-                                                    resp.rect(),
-                                                );
-                                                if resp.clicked() {
-                                                    chosen_theme = Some(preset);
-                                                }
-                                                let _ = idx;
-                                            }
-                                        });
-                                    });
                             });
                     });
             });
 
-            // Pinned action bar
-            ui.row().w_fill().h(1).bg(Color::hex(p.line));
+            // Pinned pure white action bar
+            ui.row().w_fill().h(1).bg(Color::hex(p.line_soft));
             ui.row()
                 .w_fill()
                 .justify_end()
                 .gap(8)
                 .px(20)
-                .py(10)
+                .py(11)
                 .bg(Color::hex(p.chrome))
                 .children(|ui| {
-                    if has_key && ui.button("取消").ghost().small().clicked() {
-                        do_cancel = true;
+                    if has_key {
+                        let cancel_resp =
+                            elevated_white_pill(ui, p, IconName::Close, "取消", false, None, None);
+                        if cancel_resp.clicked() {
+                            do_cancel = true;
+                        }
                     }
                     let save_resp =
                         primary_pill_btn(ui, p, IconName::Check, "保存并继续", false, None);
@@ -4715,9 +4674,6 @@ impl PopTranslate {
 
         if toggle_key {
             self.show_key = !self.show_key;
-        }
-        if let Some(preset) = chosen_theme {
-            self.select_theme(preset, false);
         }
         if do_cancel {
             self.show_settings = false;
@@ -4744,8 +4700,6 @@ impl PopTranslate {
                 self.editing_source = false;
                 self.request_focus(FocusTarget::Clear);
                 ui.clear_focus();
-            } else if self.show_theme_picker {
-                self.show_theme_picker = false;
             } else if self.show_help {
                 self.show_help = false;
             } else if self.show_settings && self.config.has_api_key() {
@@ -4838,9 +4792,6 @@ impl App for PopTranslate {
 
         self.process_timers(ui);
 
-        if let Some(preset) = self.pending_theme_apply.take() {
-            ui.set_theme(preset.cpui_theme());
-        }
         if let Some(on_top) = self.pending_always_on_top.take() {
             ui.set_always_on_top(on_top);
         }
@@ -4878,7 +4829,6 @@ impl App for PopTranslate {
             .disabled(modal_open)
             .children(|ui| {
                 self.render_header(ui);
-                self.render_theme_drawer(ui);
                 self.render_help_drawer(ui);
 
                 if self.history_panel.is_some() {
@@ -5178,7 +5128,6 @@ pub fn run(
         ?mono_font,
         "startup: system font resolved"
     );
-    let initial_theme = ThemePreset::from_id(&config.theme);
     let fonts = build_font_set(system_font, mono_font);
     let options = Options::new("Pop Translate")
         .size(680, 600)
@@ -5187,7 +5136,7 @@ pub fn run(
         .decorations(false)
         .app_id("com.translate.popup")
         .appearance(Appearance::Light)
-        .theme(initial_theme.cpui_theme())
+        .theme(white_cpui_theme())
         .fonts(fonts);
     let app = PopTranslate::new(
         config,
@@ -5237,7 +5186,7 @@ mod tests {
                 api_url: "http://127.0.0.1:1".into(),
                 ..Config::default()
             };
-            let mut theme = ThemePreset::Lavender.cpui_theme();
+            let mut theme = white_cpui_theme();
             theme.motion = 0.0;
             let app = PopTranslate::new(
                 config,
@@ -5695,7 +5644,7 @@ mod tests {
             IconName::Stop,
             IconName::Eraser,
             IconName::Link,
-            IconName::Palette,
+            IconName::Code,
             IconName::Pin,
             IconName::History,
             IconName::ArrowLeft,
@@ -5993,20 +5942,17 @@ Noto Sans CJK SC
     }
 
     #[test]
-    fn theme_picker_switches_and_persists_fresh_themes() {
+    fn white_studio_theme_preserves_existing_config_theme_field() {
         let mut d = TestDriver::new(680.0, 600.0);
-        d.click("theme-picker");
-        assert!(d.app.show_theme_picker);
-
-        d.click("theme-opt-1");
-        assert_eq!(d.app.theme, ThemePreset::Aqua);
-        assert_eq!(d.app.config.theme, "aqua");
-
+        d.app.config.theme = "aqua".into();
+        d.app.show_settings = true;
+        d.app.key_draft = "test-not-a-real-key".into();
+        d.frames(2);
+        d.click("settings-save");
+        assert!(!d.app.show_settings);
         let saved = Config::load_with_env(d.dir.path(), &std::collections::HashMap::new());
         assert_eq!(saved.theme, "aqua");
-
-        d.press_key(Key::Escape);
-        assert!(!d.app.show_theme_picker);
+        assert_eq!(d.app.palette().surface, 0xffffff);
     }
 
     #[test]

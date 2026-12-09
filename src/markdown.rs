@@ -88,7 +88,7 @@ impl MarkdownDoc {
 
     pub fn render(&self, ui: &mut Ui<'_>, style: MarkdownStyle) -> Option<MarkdownAction> {
         let mut action = None;
-        ui.column().w_fill().gap(10).children(|ui| {
+        ui.column().w_fill().gap(11).children(|ui| {
             render_blocks(ui, &self.blocks, style, &mut action);
         });
         action
@@ -497,17 +497,21 @@ fn render_blocks(
     for (idx, block) in blocks.iter().enumerate() {
         ui.key(idx, |ui| match block {
             Block::Heading { level, runs } => {
-                let (size, lh) = match level {
-                    1 => (style.font_size + 5.0, style.line_height + 4.0),
-                    2 => (style.font_size + 3.0, style.line_height + 2.0),
-                    3 => (style.font_size + 1.5, style.line_height),
-                    _ => (style.font_size, style.line_height - 2.0),
+                let (size, lh, top_pad) = match level {
+                    1 => (style.font_size + 5.0, style.line_height + 4.0, 8.0),
+                    2 => (style.font_size + 3.0, style.line_height + 2.0, 6.0),
+                    3 => (style.font_size + 1.5, style.line_height, 4.0),
+                    _ => (style.font_size, style.line_height - 2.0, 2.0),
                 };
                 ui.column()
                     .w_fill()
-                    .when(idx > 0, |c| c.pt(4))
+                    .gap(if *level == 1 { 6 } else { 0 })
+                    .when(idx > 0, |c| c.pt(top_pad))
                     .children(|ui| {
                         render_runs(ui, runs, style, size, lh, style.ink, true, action);
+                        if *level == 1 {
+                            ui.row().w_fill().h(1).bg(style.line_soft);
+                        }
                     });
             }
             Block::Paragraph(runs) => {
@@ -528,18 +532,20 @@ fn render_blocks(
                 ui.column()
                     .w_fill()
                     .p(1)
-                    .rounded(9)
+                    .rounded(11)
                     .bg(style.source_bg)
                     .border(1, style.line)
+                    .shadow(6, 1.5, style.ink.alpha(0.035))
                     .children(|ui| {
                         ui.row()
                             .w_fill()
-                            .px(11)
-                            .py(5)
-                            .rounded_t(8)
+                            .px(12)
+                            .py(6)
+                            .rounded_t(10)
                             .bg(style.chrome)
-                            .gap(8)
+                            .gap(6)
                             .children(|ui| {
+                                ui.icon(IconName::Code).size(12.5).text_color(style.muted);
                                 ui.text(if lang.is_empty() {
                                     "code"
                                 } else {
@@ -547,19 +553,27 @@ fn render_blocks(
                                 })
                                 .mono()
                                 .text_size(11.5)
-                                .font_medium()
+                                .font_semibold()
                                 .text_color(style.muted);
                                 ui.spacer();
                                 let (_, copy_btn) = ui
                                     .row()
+                                    .center()
                                     .h(22)
-                                    .px(7)
+                                    .px(8)
                                     .gap(4)
                                     .rounded(6)
-                                    .hover(|s| s.bg(style.accent_soft))
+                                    .bg(style.surface)
+                                    .border(1, style.line)
+                                    .hover(|s| s.bg(style.source_bg).border(1, style.accent_line))
                                     .children_with_response(|ui| {
-                                        ui.icon(IconName::Copy).size(12).text_color(style.muted);
-                                        ui.text("复制").text_size(11.5).text_color(style.muted);
+                                        ui.icon(IconName::Copy)
+                                            .size(11.5)
+                                            .text_color(style.ink_soft);
+                                        ui.text("复制")
+                                            .text_size(11.5)
+                                            .font_medium()
+                                            .text_color(style.ink_soft);
                                     });
                                 if copy_btn.hovered() {
                                     ui.set_cursor(cpui::CursorIcon::Pointer);
@@ -569,7 +583,7 @@ fn render_blocks(
                                 }
                             });
                         ui.row().w_fill().h(1).bg(style.line_soft);
-                        ui.column().w_fill().px(12).py(10).children(|ui| {
+                        ui.column().w_fill().px(14).py(11).children(|ui| {
                             ui.text(code)
                                 .mono()
                                 .text_size(code_size)
@@ -588,32 +602,43 @@ fn render_blocks(
                 ui.row()
                     .w_fill()
                     .items_stretch()
-                    .gap(10)
-                    .pl(2)
+                    .gap(12)
+                    .px(12)
+                    .py(9)
+                    .rounded(9)
+                    .bg(style.source_bg)
+                    .border(1, style.line_soft)
                     .children(|ui| {
-                        ui.column().w(3).h_fill().rounded(2).bg(style.accent_line);
+                        ui.column()
+                            .w(3)
+                            .h_fill()
+                            .rounded(2)
+                            .bg(style.accent.alpha(0.68));
                         ui.column().w_fill().gap(6).children(|ui| {
                             render_blocks(ui, children, quoted, action);
                         });
                     });
             }
             Block::List { start, items } => {
-                ui.column().w_fill().gap(6).children(|ui| {
+                ui.column().w_fill().gap(7).children(|ui| {
                     for (item_idx, item) in items.iter().enumerate() {
                         ui.key(item_idx, |ui| {
-                            let marker = if let Some(checked) = item.checked {
-                                if checked { "☑".into() } else { "☐".into() }
+                            let (marker, marker_color) = if let Some(checked) = item.checked {
+                                (
+                                    if checked { "☑".into() } else { "☐".into() },
+                                    if checked { style.accent } else { style.muted },
+                                )
                             } else if let Some(first) = start {
-                                format!("{}.", first + item_idx as u64)
+                                (format!("{}.", first + item_idx as u64), style.muted)
                             } else {
-                                "•".into()
+                                ("•".into(), style.accent.alpha(0.75))
                             };
                             ui.row().w_fill().items_start().gap(8).children(|ui| {
                                 ui.text(marker)
                                     .text_size(style.font_size)
                                     .line_height(style.line_height)
                                     .font_semibold()
-                                    .text_color(style.accent)
+                                    .text_color(marker_color)
                                     .w(18);
                                 ui.column().w_fill().gap(6).children(|ui| {
                                     render_blocks(ui, &item.blocks, style, action);
@@ -631,19 +656,20 @@ fn render_blocks(
                 ui.column()
                     .w_fill()
                     .p(1)
-                    .rounded(9)
+                    .rounded(10)
                     .border(1, style.line)
                     .bg(style.surface)
+                    .shadow(5, 1.5, style.ink.alpha(0.03))
                     .children(|ui| {
                         if !headers.is_empty() {
                             ui.row()
                                 .w_fill()
                                 .items_stretch()
-                                .rounded_t(8)
+                                .rounded_t(9)
                                 .bg(style.chrome)
-                                .px(9)
-                                .py(7)
-                                .gap(10)
+                                .px(11)
+                                .py(8)
+                                .gap(12)
                                 .children(|ui| {
                                     for c in 0..cols {
                                         ui.column().w_fill().children(|ui| {
@@ -652,7 +678,7 @@ fn render_blocks(
                                                     ui,
                                                     runs,
                                                     style,
-                                                    style.font_size - 1.0,
+                                                    style.font_size - 1.5,
                                                     style.line_height - 4.0,
                                                     style.ink,
                                                     true,
@@ -672,9 +698,9 @@ fn render_blocks(
                                 .w_fill()
                                 .items_stretch()
                                 .when(r_idx % 2 == 1, |r| r.bg(style.source_bg))
-                                .px(10)
-                                .py(7)
-                                .gap(10)
+                                .px(11)
+                                .py(8)
+                                .gap(12)
                                 .children(|ui| {
                                     for c in 0..cols {
                                         ui.column().w_fill().children(|ui| {
@@ -697,7 +723,7 @@ fn render_blocks(
                     });
             }
             Block::Rule => {
-                ui.row().w_fill().py(4).children(|ui| {
+                ui.row().w_fill().py(6).children(|ui| {
                     ui.row().w_fill().h(1).bg(style.line_soft);
                 });
             }
